@@ -12,6 +12,8 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   localStorage.clear();
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
 });
 
 describe("web foundation", () => {
@@ -93,5 +95,112 @@ describe("web foundation", () => {
     );
     expect(screen.getByRole("status")).toHaveTextContent("Loading score");
     expect(screen.getByRole("alert")).toHaveTextContent("Could not load.");
+  });
+
+  it("validates signup confirmation before sending credentials", async () => {
+    const fetcher = vi.fn().mockRejectedValue(new Error("offline"));
+    vi.stubGlobal("fetch", fetcher);
+    window.history.pushState({}, "", "/signup");
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Display name"), "Cricket Fan");
+    await user.type(screen.getByLabelText("Email address"), "fan@example.com");
+    await user.type(
+      screen.getByLabelText("Password", { exact: true }),
+      "a long passphrase",
+    );
+    await user.type(
+      screen.getByLabelText("Confirm password"),
+      "another passphrase",
+    );
+    await user.click(screen.getByRole("button", { name: "Create account" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Passwords do not match",
+    );
+    expect(fetcher).not.toHaveBeenCalledWith(
+      "/api/auth/signup",
+      expect.anything(),
+    );
+  });
+
+  it("signs in, restores the session and logs out", async () => {
+    window.history.pushState({}, "", "/login");
+    const account = {
+      id: "user-1",
+      email: "fan@example.com",
+      name: "Cricket Fan",
+      role: "fan",
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockImplementation((path: string) =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify(
+                path === "/api/auth/login"
+                  ? { token: "signed-token", user: account }
+                  : path === "/api/auth/me"
+                    ? { user: account }
+                    : { status: "ok" },
+              ),
+              { status: 200 },
+            ),
+          ),
+        ),
+    );
+    const user = userEvent.setup();
+    const view = render(<App />);
+    await user.type(screen.getByLabelText("Email address"), account.email);
+    await user.type(screen.getByLabelText("Password"), "a long passphrase");
+    await user.click(screen.getByRole("button", { name: "Log in" }));
+    expect(
+      await screen.findByText(account.name, { selector: "summary span" }),
+    ).toBeInTheDocument();
+    expect(sessionStorage.getItem("krikbuzz-session")).toBe("signed-token");
+    view.unmount();
+    render(<App />);
+    expect(
+      await screen.findByText(account.name, { selector: "summary span" }),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByText(account.name, { selector: "summary span" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+    expect(sessionStorage.getItem("krikbuzz-session")).toBeNull();
+  });
+
+  it("shows server login errors without storing a session", async () => {
+    window.history.pushState({}, "", "/login");
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((path: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              path === "/api/auth/login"
+                ? {
+                    error: {
+                      code: "INVALID_CREDENTIALS",
+                      message: "Invalid email or password.",
+                    },
+                  }
+                : { status: "ok" },
+            ),
+            { status: path === "/api/auth/login" ? 401 : 200 },
+          ),
+        ),
+      ),
+    );
+    render(<App />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email address"), "fan@example.com");
+    await user.type(screen.getByLabelText("Password"), "wrong password");
+    await user.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Invalid email or password.",
+    );
+    expect(sessionStorage.getItem("krikbuzz-session")).toBeNull();
   });
 });

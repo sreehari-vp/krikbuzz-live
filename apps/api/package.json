@@ -11,10 +11,13 @@
   },
   "dependencies": {
     "@krikbuzz/shared": "*",
+    "@prisma/client": "^6.19.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.7",
     "express": "^5.0.1",
+    "express-rate-limit": "^8.7.6",
     "helmet": "^8.0.0",
+    "jose": "^6.3.1",
     "pino": "^9.6.0",
     "pino-http": "^10.4.0",
     "zod": "^4.6.7"

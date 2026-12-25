@@ -9,6 +9,7 @@ import {
   SignupPage,
 } from "./pages/Pages";
 import { PageHeader, ResponsiveContainer } from "./components/ui";
+import { AuthProvider } from "./features/auth/AuthContext";
 
 function PlannedPage({
   title,
@@ -33,35 +34,37 @@ function PlannedPage({
 
 export function App() {
   return (
-    <BrowserRouter>
-      <Routes>
-        <Route element={<Shell />}>
-          <Route index element={<Home />} />
-          <Route path="matches" element={<MatchesPage />} />
-          <Route path="match/:id" element={<MatchPage />} />
-          <Route
-            path="predictions"
-            element={
-              <PlannedPage
-                title="Predictions"
-                description="Make a call, follow the over and compete with the community."
-              />
-            }
-          />
-          <Route
-            path="leaderboard"
-            element={
-              <PlannedPage
-                title="Leaderboard"
-                description="See how your match predictions stack up."
-              />
-            }
-          />
-          <Route path="login" element={<LoginPage />} />
-          <Route path="signup" element={<SignupPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Route>
-      </Routes>
-    </BrowserRouter>
+    <AuthProvider>
+      <BrowserRouter>
+        <Routes>
+          <Route element={<Shell />}>
+            <Route index element={<Home />} />
+            <Route path="matches" element={<MatchesPage />} />
+            <Route path="match/:id" element={<MatchPage />} />
+            <Route
+              path="predictions"
+              element={
+                <PlannedPage
+                  title="Predictions"
+                  description="Make a call, follow the over and compete with the community."
+                />
+              }
+            />
+            <Route
+              path="leaderboard"
+              element={
+                <PlannedPage
+                  title="Leaderboard"
+                  description="See how your match predictions stack up."
+                />
+              }
+            />
+            <Route path="login" element={<LoginPage />} />
+            <Route path="signup" element={<SignupPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </BrowserRouter>
+    </AuthProvider>
   );
 }

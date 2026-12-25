@@ -2,8 +2,9 @@ import { Link, useParams } from "react-router-dom";
 import { fixtures } from "../lib/fixtures";
 import { FixtureList } from "../components/cricket/MatchCard";
 import { MatchCentre } from "./Home";
-import { EmptyState, PageHeader, ResponsiveContainer } from "../components/ui";
+import { PageHeader, ResponsiveContainer } from "../components/ui";
 import type { ReactNode } from "react";
+import { AuthForm } from "../features/auth/AuthForm";
 
 export function MatchesPage() {
   return (
@@ -35,32 +36,10 @@ export function MatchPage() {
   );
 }
 export function LoginPage() {
-  return (
-    <PageFrame
-      eyebrow="Your account"
-      title="Sign in"
-      description="Secure fan accounts are planned for a later phase."
-    >
-      <EmptyState
-        title="Account access is not available yet"
-        detail="Authentication is not implemented in this foundation. No credentials are collected."
-      />
-    </PageFrame>
-  );
+  return <AuthForm mode="login" />;
 }
 export function SignupPage() {
-  return (
-    <PageFrame
-      eyebrow="Your account"
-      title="Join Krikbuzz Live"
-      description="Fan accounts are planned for a later phase."
-    >
-      <EmptyState
-        title="Sign up is not available yet"
-        detail="Authentication is not implemented in this foundation. No credentials are collected."
-      />
-    </PageFrame>
-  );
+  return <AuthForm mode="signup" />;
 }
 export function NotFoundPage() {
   return (

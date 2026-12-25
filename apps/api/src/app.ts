@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import pino from "pino";
 import { pinoHttp } from "pino-http";
 import { config, type AppConfig } from "./config/env.js";
+import { authRoutes } from "./routes/auth.js";
 
 const logger = pino({
   level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -22,11 +23,15 @@ export function createApp(appConfig: AppConfig = config) {
     pinoHttp({
       logger,
       autoLogging: { ignore: (req) => req.url === "/api/health" },
-      serializers: { req: (req) => ({ method: req.method, url: req.url }) },
+      serializers: {
+        req: (req) => ({ method: req.method, path: req.url?.split("?")[0] }),
+        res: (res) => ({ statusCode: res.statusCode }),
+      },
     }),
   );
 
   app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
+  app.use("/api/auth", authRoutes(appConfig));
 
   app.use("/api", (_req, res) =>
     res
@@ -68,7 +73,13 @@ export function createApp(appConfig: AppConfig = config) {
       status >= 500
         ? "An unexpected error occurred."
         : "The request could not be processed.";
-    logger.error({ err: error, status }, "Request failed");
+    logger.error(
+      {
+        status,
+        errorName: error instanceof Error ? error.name : "UnknownError",
+      },
+      "Request failed",
+    );
     res.status(status).json({
       error: {
         code: status === 413 ? "PAYLOAD_TOO_LARGE" : "REQUEST_ERROR",

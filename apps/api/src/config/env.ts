@@ -25,12 +25,21 @@ const envSchema = z.object({
         .filter(Boolean),
     ),
   API_BODY_LIMIT: z.string().default("100kb"),
+  DATABASE_URL: z.string().url().optional(),
+  JWT_SECRET: z.string().min(32).optional(),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;
 
 export function parseConfig(input: NodeJS.ProcessEnv = process.env): AppConfig {
-  return envSchema.parse(input);
+  const parsed = envSchema.parse(input);
+  if (
+    parsed.NODE_ENV === "production" &&
+    (!parsed.DATABASE_URL || !parsed.JWT_SECRET)
+  ) {
+    throw new Error("DATABASE_URL and JWT_SECRET are required in production.");
+  }
+  return parsed;
 }
 
 export const config = parseConfig();

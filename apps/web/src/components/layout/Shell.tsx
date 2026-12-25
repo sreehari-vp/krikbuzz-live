@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import { ThemeToggle } from "../ui";
+import { useAuth } from "../../features/auth/useAuth";
 
 const nav = [
   { to: "/", label: "Home", icon: House, end: true },
@@ -37,6 +38,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
 
 export function Shell() {
   const [open, setOpen] = useState(false);
+  const { user, checking, logout } = useAuth();
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">
@@ -61,9 +63,32 @@ export function Shell() {
           </nav>
           <div className="header-actions">
             <ThemeToggle />
-            <Link className="button button-secondary login-link" to="/login">
-              Log in
-            </Link>
+            {checking ? (
+              <span className="account-loading" role="status">
+                Checking session
+              </span>
+            ) : user ? (
+              <details className="account-menu">
+                <summary>
+                  <span className="account-avatar">
+                    {user.name.slice(0, 2).toUpperCase()}
+                  </span>
+                  <span>{user.name}</span>
+                </summary>
+                <div className="account-menu-body">
+                  <strong>{user.name}</strong>
+                  <small>{user.email}</small>
+                  {user.role === "admin" && (
+                    <small className="admin-label">Admin</small>
+                  )}
+                  <button onClick={logout}>Log out</button>
+                </div>
+              </details>
+            ) : (
+              <Link className="button button-secondary login-link" to="/login">
+                Log in
+              </Link>
+            )}
             <button
               className="icon-button mobile-menu"
               onClick={() => setOpen(!open)}
@@ -90,13 +115,40 @@ export function Shell() {
                 {label}
               </NavLink>
             ))}
-            <NavLink
-              to="/login"
-              className="mobile-link"
-              onClick={() => setOpen(false)}
-            >
-              Log in
-            </NavLink>
+            {!checking &&
+              (user ? (
+                <>
+                  <div className="mobile-account">
+                    {user.name} · {user.role}
+                  </div>
+                  <button
+                    className="mobile-link"
+                    onClick={() => {
+                      logout();
+                      setOpen(false);
+                    }}
+                  >
+                    Log out
+                  </button>
+                </>
+              ) : (
+                <>
+                  <NavLink
+                    to="/login"
+                    className="mobile-link"
+                    onClick={() => setOpen(false)}
+                  >
+                    Log in
+                  </NavLink>
+                  <NavLink
+                    to="/signup"
+                    className="mobile-link"
+                    onClick={() => setOpen(false)}
+                  >
+                    Sign up
+                  </NavLink>
+                </>
+              ))}
           </nav>
         )}
       </header>
@@ -110,8 +162,7 @@ export function Shell() {
             <p>Cricket, followed one moment at a time.</p>
           </div>
           <div className="footer-note">
-            <span className="status-dot" /> Competition project · Phase 1
-            foundation
+            <span className="status-dot" /> Competition project · In development
           </div>
         </div>
       </footer>
