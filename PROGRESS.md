@@ -27,7 +27,7 @@
 ## Remaining Phase 1 work
 
 - Start Compose services when the Docker Desktop Linux engine is available.
-- Review the untracked worktree and generated lockfile before an explicitly approved Git checkpoint.
+- Review the CI fix and current worktree before an explicitly approved Git checkpoint.
 
 ## Blockers
 
@@ -36,6 +36,10 @@ The Docker Desktop Linux engine is not running. The remaining Prisma 6 CLI advis
 ## Next recommended action
 
 Complete Docker service startup when the engine is available, then review the implementation before the Git checkpoint. Phase 2 has not started.
+
+## CI TypeScript resolution · 2026-12-25
+
+The clean checkout failure was reproduced by removing generated `dist` directories and the tracked TypeScript cache. Shared package types point to `dist/index.d.ts`, while the old root typecheck used `--noEmit` for shared. Root typecheck now builds shared before checking API and web. Web checks use `tsc -p`, and the tracked build cache was removed and ignored. After `npm ci`, lint, format check, typecheck, all 10 tests, and build passed locally. The updated workflow has not yet run remotely.
 
 ## Phase 1.1 match desk
 

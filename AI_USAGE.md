@@ -11,3 +11,7 @@
 ## Phase 1.1 · 2026-12-24
 
 Codex revised the React homepage, matches directory, fixture components, navigation, theme defaults, styles and frontend tests. ImageGen produced the fictional cricket photograph in the score panel. Chrome verified the production layout at four widths and exercised mobile navigation, match filtering, scorecard routing and dark mode. All 10 Vitest tests passed. Human design review is pending.
+
+## CI TypeScript fix · 2026-12-25
+
+Codex inspected npm workspace metadata, TypeScript settings, CI order, and generated output. It reproduced TS2307 with shared declarations removed. It changed root and web package scripts, removed the tracked TypeScript build cache, and updated `.gitignore` and the walkthrough. A clean `npm ci` completed. Lint, format check, typecheck, all 10 tests, and build passed locally. Human review and the remote CI run are pending. No commit or push was performed.

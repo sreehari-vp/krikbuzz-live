@@ -18,7 +18,7 @@
     "build": "npm run build --workspace @krikbuzz/shared && npm run build --workspace @krikbuzz/api && npm run build --workspace @krikbuzz/web",
     "start": "npm run build && npm run start --workspace @krikbuzz/api",
     "lint": "eslint .",
-    "typecheck": "npm run typecheck --workspace @krikbuzz/shared && npm run typecheck --workspace @krikbuzz/api && npm run typecheck --workspace @krikbuzz/web",
+    "typecheck": "npm run build --workspace @krikbuzz/shared && npm run typecheck --workspace @krikbuzz/api && npm run typecheck --workspace @krikbuzz/web",
     "test": "vitest run",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
