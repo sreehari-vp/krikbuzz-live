@@ -148,6 +148,13 @@ This is a **single-instance realtime deployment**. PostgreSQL gives durable repl
 - **Realtime:** Post-commit `publishLeaderboardUpdated` broadcasts `{ type: "leaderboard", ... }` to live non-replaying sockets only, bypassing `ClientSession`'s ball buffer and `lastSent` cursor. Clients refresh authoritative REST state on invalidation and on reconnect.
 - **Leaderboard:** `GET /api/matches/:id/leaderboard` runs a single parameterized SQL aggregation over `SETTLED` predictions joined with `User.name` (`scope: "match_cumulative"`), using `RANK() OVER (ORDER BY totalPoints DESC, correctPredictions DESC)` with alphabetical display tie-breaking and optional `currentUserEntry`.
 
+## Phase 7 realtime fan chat and AI moderation
+
+- **Model & ordering:** Additive migration `20261226133500_fan_chat` adds `Match.latestChatSeq` and `ChatMessage` (unique `(matchId, seq)`, indexed for cursor pagination and user association, with `CHECK` constraints on length, sequence, and optional `cycle`). Chat stays scoped to `matchId` across demo cycles.
+- **Separate lock namespace:** `persistApprovedChatMessage` acquires `pg_advisory_xact_lock(hashtext('krikbuzz-chat'), hashtext(matchId))` inside a `Serializable` transaction (with up to 5 retries on `P2034`/`P2002`), independent of `'krikbuzz-live'` ball simulation.
+- **Moderation & rate limit:** `RollingWindowRateLimiter` (bounded in-memory single-instance implementation behind replaceable `ChatRateLimiter`) enforces 5 attempts per 10 seconds per user before moderation (counting rejected attempts). `GeminiModerationProvider` calls the free-tier Gemini API outside DB transactions/locks and fails closed (`503`) on missing keys, quota `429`, timeouts, or invalid output. Rejected messages (`422`) are never stored or broadcast.
+- **Realtime & recovery:** Post-commit `publishChatMessage` broadcasts non-ball `{ type: "chat", matchId, message }` events only to live matching sockets, bypassing ball replay cursors. `useMatchChat` merges REST history (`GET /api/matches/:id/chat?since=<seq>`) and live WS events by durable `message.id` (bounded to 200 client-side messages).
+
 ## Implemented choices
 
 - Root npm workspaces coordinate install, scripts and shared dependency linking.
@@ -179,27 +186,27 @@ Express is intentionally small and familiar for a solo developer walkthrough. A 
 
 ## Mandatory API contract
 
-The routes below are the stable competition contract. Health, signup/login, match REST, WebSocket streaming, live scoreboard, over predictions, and realtime leaderboard are implemented through Phase 6. Chat and AI remain planned; clients receive a real not-found response until implemented.
+The routes below are the stable competition contract. Health, signup/login, match REST, WebSocket streaming, live scoreboard, over predictions, realtime leaderboard, and fan chat with AI moderation integration are implemented through Phase 7. AI Ask/commentary (Phase 8) remains planned; clients receive a real not-found response until implemented.
 
-| Method | Path                                 | Phase 3 status / contract                                                          |
-| ------ | ------------------------------------ | ---------------------------------------------------------------------------------- |
-| GET    | `/api/health`                        | Implemented; exact body `{ "status": "ok" }`                                       |
-| POST   | `/api/auth/signup`                   | Implemented; body `{ email, password, name }`; 201 `{ token, user }`               |
-| POST   | `/api/auth/login`                    | Implemented; body `{ email, password }`; 200 `{ token, user }`                     |
-| GET    | `/api/matches`                       | Implemented; `{ matches: [...] }`                                                  |
-| GET    | `/api/matches/:id/balls?since=<seq>` | Implemented; history `{ balls: [...] }`                                            |
-| WS     | `/ws?matchId=<id>&since=<seq>`       | Implemented; canonical `type: "ball"` and increasing integer `seq`                 |
-| POST   | `/api/matches/:id/predictions`       | Implemented (fan Bearer token); body `{ innings, over, bucket }`; optional `cycle` |
-| GET    | `/api/matches/:id/leaderboard`       | Implemented (public); cumulative `RANK()` leaderboard                              |
-| POST   | `/api/matches/:id/chat`              | Planned; body `{ text }`; abusive messages return HTTP 422                         |
-| POST   | `/api/matches/:id/ask`               | Planned; body `{ question }`; response `{ answer: "..." }`                         |
-| POST   | `/api/matches/:id/simulate`          | Implemented; admin only, one delivery, `{ ball }`                                  |
+| Method | Path                                 | Phase 3 status / contract                                                           |
+| ------ | ------------------------------------ | ----------------------------------------------------------------------------------- |
+| GET    | `/api/health`                        | Implemented; exact body `{ "status": "ok" }`                                        |
+| POST   | `/api/auth/signup`                   | Implemented; body `{ email, password, name }`; 201 `{ token, user }`                |
+| POST   | `/api/auth/login`                    | Implemented; body `{ email, password }`; 200 `{ token, user }`                      |
+| GET    | `/api/matches`                       | Implemented; `{ matches: [...] }`                                                   |
+| GET    | `/api/matches/:id/balls?since=<seq>` | Implemented; history `{ balls: [...] }`                                             |
+| WS     | `/ws?matchId=<id>&since=<seq>`       | Implemented; canonical `type: "ball"` and increasing integer `seq`                  |
+| POST   | `/api/matches/:id/predictions`       | Implemented (fan Bearer token); body `{ innings, over, bucket }`; optional `cycle`  |
+| GET    | `/api/matches/:id/leaderboard`       | Implemented (public); cumulative `RANK()` leaderboard                               |
+| POST   | `/api/matches/:id/chat`              | Implemented (authenticated); body `{ text }`; 5/10s rate limit; abusive returns 422 |
+| POST   | `/api/matches/:id/ask`               | Planned; body `{ question }`; response `{ answer: "..." }`                          |
+| POST   | `/api/matches/:id/simulate`          | Implemented; admin only, one delivery, `{ ball }`                                   |
 
 Protected requests use `Authorization: Bearer <token>`. The permanent demo match ID is `demo`.
 
 Phase 2 also implements `GET /api/auth/me` returning `{ user }` for a valid Bearer token and `GET /api/auth/admin-check` returning 204 for admins, 403 for fans. The latter verifies role middleware without adding simulator behavior.
 
-Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. Phase 4 adds the public read-only `WS /ws` stream. It sends canonical persisted ball events and a distinct `{ type: "ready", matchId, seq }` control message after the initial replay boundary. Phase 6 adds `GET /api/matches/:id/predictions/eligibility`, authenticated `GET /api/matches/:id/predictions/me`, and the non-ball `type: "leaderboard"` WebSocket invalidation notification.
+Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. Phase 4 adds the public read-only `WS /ws` stream. It sends canonical persisted ball events and a distinct `{ type: "ready", matchId, seq }` control message after the initial replay boundary. Phase 6 adds `GET /api/matches/:id/predictions/eligibility`, authenticated `GET /api/matches/:id/predictions/me`, and the non-ball `type: "leaderboard"` WebSocket invalidation notification. Phase 7 adds public `GET /api/matches/:id/chat` and the non-ball `type: "chat"` WebSocket event.
 
 ## Frontend design direction
 

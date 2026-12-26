@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { BallEvent, MatchDetail, MatchSummary } from "@krikbuzz/shared";
+import type {
+  BallEvent,
+  ChatEvent,
+  MatchDetail,
+  MatchSummary,
+} from "@krikbuzz/shared";
 import { ApiError } from "../lib/api";
 import { getMatch, getMatches } from "../lib/matchApi";
 import { MatchStream, type StreamStatus } from "../lib/matchStream";
@@ -104,16 +109,24 @@ export function useMatchDirectory() {
   };
 }
 
-export function useLiveMatch(id: string | null) {
+export function useLiveMatch(
+  id: string | null,
+  options: { onChat?: (event: ChatEvent) => void } = {},
+) {
   const [match, setMatch] = useState<MatchDetail | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
   const [error, setError] = useState<string | null>(null);
   const [connection, setConnection] = useState<StreamStatus>("disconnected");
   const [scorecardSyncing, setScorecardSyncing] = useState(false);
   const [leaderboardVersion, setLeaderboardVersion] = useState(0);
+  const [chatReconnectVersion, setChatReconnectVersion] = useState(0);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const current = useRef<MatchDetail | null>(null);
+  const onChatRef = useRef(options.onChat);
+  useEffect(() => {
+    onChatRef.current = options.onChat;
+  }, [options.onChat]);
   const retry = useCallback(() => {
     setLoadedId(null);
     setMatch(null);
@@ -201,6 +214,7 @@ export function useLiveMatch(id: string | null) {
             if (state.status === "connected" && state.reconnects > 0) {
               scheduleRefresh();
               setLeaderboardVersion((version) => version + 1);
+              setChatReconnectVersion((version) => version + 1);
             }
             if (state.status === "error" && state.error) setError(state.error);
           },
@@ -216,6 +230,10 @@ export function useLiveMatch(id: string | null) {
           () => {
             if (!active) return;
             setLeaderboardVersion((version) => version + 1);
+          },
+          (event) => {
+            if (!active) return;
+            onChatRef.current?.(event);
           },
         );
         stream.start();
@@ -243,6 +261,7 @@ export function useLiveMatch(id: string | null) {
     transitioning:
       loadedId === id && scorecardSyncing && isTransitioning(match),
     leaderboardVersion: loadedId === id ? leaderboardVersion : 0,
+    chatReconnectVersion: loadedId === id ? chatReconnectVersion : 0,
     retry,
   };
 }

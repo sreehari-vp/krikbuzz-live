@@ -71,6 +71,27 @@ const envSchema = z.object({
     .min(100)
     .max(120_000)
     .default(25_000),
+  AI_PROVIDER: z.enum(["gemini", "disabled"]).default("gemini"),
+  GEMINI_API_KEY: z
+    .string()
+    .transform((value) => value.trim() || undefined)
+    .optional(),
+  AI_API_KEY: z
+    .string()
+    .transform((value) => value.trim() || undefined)
+    .optional(),
+  AI_MODERATION_MODEL: z
+    .string()
+    .trim()
+    .min(1)
+    .default("gemini-3.5-flash-lite"),
+  AI_MODERATION_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(15_000)
+    .default(5_000),
+  AI_MODERATION_RPM: z.coerce.number().int().min(1).max(1000).default(15),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

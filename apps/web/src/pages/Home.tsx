@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ChatPanel } from "../components/cricket/ChatPanel";
 import {
   FixtureList,
   ScoreDisplay,
@@ -9,6 +10,7 @@ import { PredictionPanel } from "../components/cricket/PredictionPanel";
 import { ApiStatus } from "../components/layout/ApiStatus";
 import { EmptyState, ErrorState, LoadingState } from "../components/ui";
 import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
+import { useMatchChat } from "../hooks/useMatchChat";
 import { usePredictions } from "../hooks/usePredictions";
 import {
   Activity,
@@ -17,7 +19,12 @@ import {
   Radio,
   Waves,
 } from "lucide-react";
-import type { InningsDetail, MatchDetail, MatchTeam } from "@krikbuzz/shared";
+import type {
+  ChatEvent,
+  InningsDetail,
+  MatchDetail,
+  MatchTeam,
+} from "@krikbuzz/shared";
 import { DEMO_MATCH_ID } from "@krikbuzz/shared";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -141,6 +148,7 @@ export function MatchCentre({
   transitioning,
   error,
   retry,
+  chat,
 }: {
   match: MatchDetail;
   connection: StreamStatus;
@@ -148,6 +156,7 @@ export function MatchCentre({
   transitioning: boolean;
   error?: string | null;
   retry?: () => void;
+  chat?: ReturnType<typeof useMatchChat>;
 }) {
   const [query, setQuery] = useSearchParams();
   const [selectedInnings, setSelectedInnings] = useState<{
@@ -371,12 +380,28 @@ export function MatchCentre({
             <p>Match analytics arrive in Phase 9.</p>
           </>
         )}
-        {tab === "Chat" && (
-          <>
-            <h3>Fan chat</h3>
-            <p>Fan chat opens in Phase 7.</p>
-          </>
-        )}
+        {tab === "Chat" &&
+          (chat ? (
+            <ChatPanel
+              messages={chat.messages}
+              hasMore={chat.hasMore}
+              loading={chat.loading}
+              loadingOlder={chat.loadingOlder}
+              sending={chat.sending}
+              historyError={chat.historyError}
+              sendError={chat.sendError}
+              connection={connection}
+              onLoadOlder={chat.loadOlder}
+              onSend={chat.send}
+              onRetry={chat.retry}
+              onClearError={chat.clearSendError}
+            />
+          ) : (
+            <>
+              <h3>Fan chat</h3>
+              <p>Loading chat…</p>
+            </>
+          ))}
       </div>
     </section>
   );
@@ -449,7 +474,15 @@ export function Home() {
   const selected =
     directory.matches.find((match) => match.id === DEMO_MATCH_ID) ??
     directory.matches[0];
-  const live = useLiveMatch(selected?.id ?? null);
+  const chatHandlerRef = useRef<(event: ChatEvent) => void>(() => {});
+  const onChat = useCallback((event: ChatEvent) => {
+    chatHandlerRef.current(event);
+  }, []);
+  const live = useLiveMatch(selected?.id ?? null, { onChat });
+  const chat = useMatchChat(selected?.id ?? null, live.chatReconnectVersion);
+  useEffect(() => {
+    chatHandlerRef.current = chat.receiveLiveMessage;
+  }, [chat.receiveLiveMessage]);
   const matches = directory.matches.map((match) =>
     live.match?.id === match.id ? live.match : match,
   );
@@ -494,6 +527,7 @@ export function Home() {
                 transitioning={live.transitioning}
                 error={live.error}
                 retry={live.retry}
+                chat={chat}
               />
             ) : live.error ? (
               <ErrorState message={live.error} retry={live.retry} />

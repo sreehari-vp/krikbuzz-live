@@ -9,13 +9,21 @@ import { config, type AppConfig } from "./config/env.js";
 import { authRoutes } from "./routes/auth.js";
 import { matchRoutes } from "./cricket/routes.js";
 import { predictionRoutes } from "./predictions/routes.js";
+import { chatRoutes, type ChatRouteDependencies } from "./chat/routes.js";
 
 const logger = pino({
   level: config.NODE_ENV === "test" ? "silent" : "info",
   redact: ["req.headers.authorization", "req.headers.cookie"],
 });
 
-export function createApp(appConfig: AppConfig = config) {
+export interface AppDependencies {
+  chat?: ChatRouteDependencies;
+}
+
+export function createApp(
+  appConfig: AppConfig = config,
+  dependencies: AppDependencies = {},
+) {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
@@ -36,6 +44,7 @@ export function createApp(appConfig: AppConfig = config) {
   app.use("/api/auth", authRoutes(appConfig));
   app.use("/api/matches", matchRoutes(appConfig));
   app.use("/api/matches", predictionRoutes(appConfig));
+  app.use("/api/matches", chatRoutes(appConfig, dependencies.chat));
 
   app.use("/api", (_req, res) =>
     res

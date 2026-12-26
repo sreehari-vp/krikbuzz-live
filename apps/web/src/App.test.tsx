@@ -60,7 +60,15 @@ describe("web foundation", () => {
                           currentUserEntry: null,
                           updatedAt: "2026-12-26T00:00:00.000Z",
                         }
-                      : { match },
+                      : path.includes("/chat")
+                        ? {
+                            matchId: match.id,
+                            messages: [],
+                            hasMore: false,
+                            nextBefore: null,
+                            latestSeq: 0,
+                          }
+                        : { match },
             ),
             { status: 200 },
           ),

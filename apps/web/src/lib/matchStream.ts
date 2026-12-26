@@ -1,5 +1,6 @@
 import type {
   BallEvent,
+  ChatEvent,
   LeaderboardUpdatedEvent,
   MatchStreamMessage,
   StreamReadyEvent,
@@ -69,6 +70,22 @@ export function parseStreamMessage(raw: string): MatchStreamMessage | null {
     typeof value.updatedAt === "string"
   )
     return value as unknown as LeaderboardUpdatedEvent;
+  if (
+    value.type === "chat" &&
+    typeof value.matchId === "string" &&
+    isRecord(value.message) &&
+    typeof value.message.id === "string" &&
+    value.message.matchId === value.matchId &&
+    Number.isSafeInteger(value.message.seq) &&
+    Number(value.message.seq) >= 1 &&
+    (value.message.cycle === null ||
+      Number.isSafeInteger(value.message.cycle)) &&
+    typeof value.message.userId === "string" &&
+    typeof value.message.name === "string" &&
+    typeof value.message.text === "string" &&
+    typeof value.message.createdAt === "string"
+  )
+    return value as unknown as ChatEvent;
   if (value.type !== "ball" || !isRecord(value.score)) return null;
   const strings = [
     "matchId",
@@ -139,6 +156,7 @@ export class MatchStream {
     private readonly onUpdate: (state: StreamState) => void,
     private readonly onBall?: (ball: BallEvent) => void,
     private readonly onLeaderboard?: (event: LeaderboardUpdatedEvent) => void,
+    private readonly onChat?: (event: ChatEvent) => void,
   ) {
     if (
       !/^[A-Za-z0-9_-]{1,32}$/.test(matchId) ||
@@ -232,6 +250,11 @@ export class MatchStream {
       if (parsed.type === "leaderboard") {
         // Non-ball notifications must never advance the ball replay cursor.
         this.onLeaderboard?.(parsed);
+        return;
+      }
+      if (parsed.type === "chat") {
+        // Chat events use their own durable cursor and never advance ball seq.
+        this.onChat?.(parsed);
         return;
       }
       if (parsed.seq <= this.state.latestSeq) return;

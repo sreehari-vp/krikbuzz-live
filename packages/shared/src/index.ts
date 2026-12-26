@@ -87,8 +87,44 @@ export interface LeaderboardUpdatedEvent {
   voidedCount: number;
   updatedAt: string;
 }
+/** Approved persistent fan chat event. Non-ball: never advances ball seq cursor. */
+export interface ChatMessageRecord {
+  id: string;
+  matchId: string;
+  seq: number;
+  cycle: number | null;
+  userId: string;
+  name: string;
+  text: string;
+  createdAt: string;
+}
+export interface ChatEvent {
+  type: "chat";
+  matchId: string;
+  message: ChatMessageRecord;
+}
 export type MatchStreamMessage =
-  BallEvent | StreamReadyEvent | LeaderboardUpdatedEvent;
+  BallEvent | StreamReadyEvent | LeaderboardUpdatedEvent | ChatEvent;
+
+export const CHAT_MAX_LENGTH = 500;
+export const CHAT_RATE_LIMIT_MAX = 5;
+export const CHAT_RATE_LIMIT_WINDOW_MS = 10_000;
+export const CHAT_DEFAULT_LIMIT = 50;
+export const CHAT_MAX_LIMIT = 100;
+
+export interface CreateChatRequest {
+  text: string;
+}
+export interface CreateChatResponse {
+  message: ChatMessageRecord;
+}
+export interface ChatHistoryResponse {
+  matchId: string;
+  messages: ChatMessageRecord[];
+  hasMore: boolean;
+  nextBefore: number | null;
+  latestSeq: number;
+}
 
 export const PREDICTION_BUCKETS = ["0-5", "6-10", "11+"] as const;
 export type PredictionBucket = (typeof PREDICTION_BUCKETS)[number];

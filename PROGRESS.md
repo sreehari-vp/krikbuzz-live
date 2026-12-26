@@ -1,19 +1,19 @@
 # Phase progress
 
-| Phase | Name                        | Status                                                   |
-| ----- | --------------------------- | -------------------------------------------------------- |
-| 1     | Project foundation          | Complete; Docker services now verified healthy           |
-| 2     | Database and authentication | Complete locally; remote CI unverified                   |
-| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                   |
-| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                   |
-| 5     | Live match frontend         | Complete (committed as `4d4556d`)                        |
-| 6     | Predictions and leaderboard | Complete locally; browser check blocked by Chrome config |
-| 7     | Fan chat                    | Not started                                              |
-| 8     | AI match intelligence       | Not started                                              |
-| 9     | Analytics and UI polish     | Not started                                              |
-| 10    | Bonus features and scaling  | Not started                                              |
-| 11    | Testing and security audit  | Not started                                              |
-| 12    | Deployment and walkthrough  | Not started                                              |
+| Phase | Name                        | Status                                                  |
+| ----- | --------------------------- | ------------------------------------------------------- |
+| 1     | Project foundation          | Complete; Docker services now verified healthy          |
+| 2     | Database and authentication | Complete locally; remote CI unverified                  |
+| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                  |
+| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                  |
+| 5     | Live match frontend         | Complete (committed as `4d4556d`)                       |
+| 6     | Predictions and leaderboard | Complete (committed as `e359351`)                       |
+| 7     | Fan chat                    | Complete locally (live Gemini verified; Chrome pending) |
+| 8     | AI match intelligence       | Not started                                             |
+| 9     | Analytics and UI polish     | Not started                                             |
+| 10    | Bonus features and scaling  | Not started                                             |
+| 11    | Testing and security audit  | Not started                                             |
+| 12    | Deployment and walkthrough  | Not started                                             |
 
 ## Verification completed on 2026-12-24
 
@@ -124,4 +124,18 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - Live two-fan end-to-end smoke check on `demo` (cycle 6, innings 1, over index `10` / Over 11) verified `201`/`201`, duplicate `409 DUPLICATE_PREDICTION`, 6 contiguous WS balls + live `type: "leaderboard"` event, real settlement (`10` pts exact / `3` pts adjacent on `5` runs), leaderboard ranking without emails, and isolated history. Both synthetic smoke users were deleted afterward.
 - Realtime regression benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 993–1012), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **45 ms**, max cadence **2,094 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
 - Dependency audits: full and `--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings (`prisma -> @prisma/config -> deepmerge-ts/effect`); no new advisories were added.
-- **Unverified / remaining:** Automated browser verification could not connect to Chrome (`DevToolsActivePort` missing — Chrome remote debugging not enabled), so visual responsive/theme screenshots were not captured. Next: developer review, optional browser check with Chrome remote debugging enabled, then explicit Git checkpoint approval before commit/push.
+- **Unverified / remaining:** Automated browser verification could not connect to Chrome (`DevToolsActivePort` missing — Chrome remote debugging not enabled), so visual responsive/theme screenshots were not captured. Phase 6 was subsequently committed as `e359351`.
+
+## Phase 7 realtime fan chat and AI moderation · 2026-12-26
+
+- Added additive migration `20261226133500_fan_chat` (`Match.latestChatSeq`, `ChatMessage`, unique `(matchId, seq)`, pagination indexes, FKs, and `CHECK` constraints) and applied it to both `krikbuzz_live` and `krikbuzz_test`.
+- Added shared chat constants/contracts (`CHAT_MAX_LENGTH`, `CHAT_RATE_LIMIT_MAX`, `ChatMessageRecord`, `ChatHistoryResponse`, `ChatEvent`) and server-only AI env vars (`AI_PROVIDER`, `GEMINI_API_KEY`, `AI_API_KEY`, `AI_MODERATION_MODEL=gemini-3.5-flash-lite`, `AI_MODERATION_TIMEOUT_MS=5000`).
+- Implemented reusable zero-dependency `GeminiClient` (`apps/api/src/ai/gemini.ts`) and strict Zod-validated `GeminiModerationProvider` (`apps/api/src/ai/moderation.ts`) failing closed with `503` on missing key, quota `429`, timeout, or invalid JSON (zero paid fallback).
+- Implemented bounded `RollingWindowRateLimiter` (5 attempts / 10s per authenticated user, counting rejections before AI calls) behind a replaceable `ChatRateLimiter` interface, transactional `persistApprovedChatMessage` (dedicated `'krikbuzz-chat'` advisory lock with up to 5 `P2034`/`P2002` retries), `POST /api/matches/:id/chat`, and bounded public `GET /api/matches/:id/chat` (`limit`, `before`, `since`).
+- Wired post-commit non-ball `type: "chat"` WebSocket events via `events.ts` and `RealtimeServer` (zero impact on ball `seq` or replay), `useMatchChat` (ID-deduplicated merge, bounded to 200 messages, `since` reconnect recovery, scroll preservation), and `ChatPanel` in the existing match-centre `Chat` tab sharing one WS connection per page.
+- Quality gates passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test` (**104 passed across 18 files**), and `npm run build`.
+- Production smoke test (`p7-live-smoke.mjs`) passed: exact `GET /api/health` (`{"status":"ok"}`), `GET /api/nope` `404`, `GET /match/demo` `200`, `GET /api/matches/demo/chat` `200`, anonymous `POST /chat` `401`; with no `GEMINI_API_KEY`, attempts 1–5 failed closed with `503` (`0` unmoderated rows stored) and attempt 6 returned `429` with `Retry-After: 10`. Synthetic user deleted afterward.
+- WebSocket benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 1571–1590), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **64 ms**, max cadence **2,090 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
+- Dependency audits: full and `--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings; no new advisories were added.
+- **Live free-tier Gemini verification (2026-12-26):** Confirmed `gemini-3.5-flash-lite` is available on the free tier (`HTTP 200` in `753 ms`, `.env` ignored by Git, `0` secret matches in web bundle). Live end-to-end checks on `demo` verified Tamil-English acceptance (`201`, `seq 4`), abusive/threat rejection (`422`, `0` rows in DB/WS/history), negative cricket criticism acceptance (`201`, `498 ms`, `seq 5`), live WS broadcast and `since` reconnect recovery (`[4, 5, 6, 7]`), and clean fail-closed `503` on a transient cold-call error (`SAFE_EN`, `3,917 ms`). Added global free-tier `AI_MODERATION_RPM` (default `15`) guard returning `503` + `Retry-After` before calling Gemini and raised `maxOutputTokens` to `128`. Synthetic user/messages cleaned up.
+- **Unverified / remaining:** Automated Chrome browser inspection remains blocked (`DevToolsActivePort` missing). Next: developer review, restart the local server to pick up the rebuilt `AI_MODERATION_RPM` guard, and explicit Git checkpoint approval before commit/push.

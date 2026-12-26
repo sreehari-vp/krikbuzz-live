@@ -1,6 +1,10 @@
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { BallEvent, LeaderboardUpdatedEvent } from "@krikbuzz/shared";
+import type {
+  BallEvent,
+  ChatEvent,
+  LeaderboardUpdatedEvent,
+} from "@krikbuzz/shared";
 import WebSocket from "ws";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
@@ -65,6 +69,7 @@ interface Harness {
   url: string;
   publish(ball: BallEvent): void;
   publishLeaderboard(notification: LeaderboardUpdatedEvent): void;
+  publishChat(event: ChatEvent): void;
 }
 const running: Harness[] = [];
 const clients: WebSocket[] = [];
@@ -83,6 +88,7 @@ async function harness(
   });
   let listener: ((ball: BallEvent) => void) | null = null;
   let lbListener: ((event: LeaderboardUpdatedEvent) => void) | null = null;
+  let chatListener: ((event: ChatEvent) => void) | null = null;
   const server = createServer(createApp(config));
   const realtime = new RealtimeServer(
     server,
@@ -100,6 +106,12 @@ async function harness(
         lbListener = null;
       };
     },
+    (callback) => {
+      chatListener = callback;
+      return () => {
+        chatListener = null;
+      };
+    },
   );
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `ws://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -113,6 +125,9 @@ async function harness(
     },
     publishLeaderboard(notification) {
       lbListener?.(notification);
+    },
+    publishChat(chatEvent) {
+      chatListener?.(chatEvent);
     },
   };
   running.push(result);
@@ -406,6 +421,45 @@ describe("ordinary WebSocket match subscriptions", () => {
     );
 
     // Subsequent live ball must remain seq 2 in order right after seq 1.
+    h.publish(event(2));
+    await until(() =>
+      demoClient.messages.some((m) => m.type === "ball" && m.seq === 2),
+    );
+    expect(
+      demoClient.messages.filter((m) => m.type === "ball").map((m) => m.seq),
+    ).toEqual([1, 2]);
+  });
+
+  it("broadcasts approved chat events only to matching live clients without advancing ball seq", async () => {
+    const store = new MemoryStore();
+    store.add(event(1));
+    const h = await harness(store);
+    const demoClient = client(`${h.url}/ws?matchId=demo&since=0`);
+    const otherClient = client(`${h.url}/ws?matchId=other&since=0`);
+    await until(
+      () =>
+        demoClient.messages.some((m) => m.type === "ready") &&
+        otherClient.messages.some((m) => m.type === "ready"),
+    );
+
+    const chatEvent: ChatEvent = {
+      type: "chat",
+      matchId: "demo",
+      message: {
+        id: "chat-1",
+        matchId: "demo",
+        seq: 1,
+        cycle: 1,
+        userId: "u-1",
+        name: "Cricket Fan",
+        text: "What a six!",
+        createdAt: new Date().toISOString(),
+      },
+    };
+    h.publishChat(chatEvent);
+    await until(() => demoClient.messages.some((m) => m.type === "chat"));
+    expect(otherClient.messages.some((m) => m.type === "chat")).toBe(false);
+
     h.publish(event(2));
     await until(() =>
       demoClient.messages.some((m) => m.type === "ball" && m.seq === 2),

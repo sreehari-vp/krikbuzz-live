@@ -8,10 +8,11 @@ import {
   PageHeader,
   ResponsiveContainer,
 } from "../components/ui";
-import type { ReactNode } from "react";
+import { useCallback, useEffect, useRef, type ReactNode } from "react";
 import { AuthForm } from "../features/auth/AuthForm";
 import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
-import { DEMO_MATCH_ID } from "@krikbuzz/shared";
+import { useMatchChat } from "../hooks/useMatchChat";
+import { DEMO_MATCH_ID, type ChatEvent } from "@krikbuzz/shared";
 
 export function MatchesPage() {
   const directory = useMatchDirectory();
@@ -51,7 +52,15 @@ export function MatchesPage() {
 }
 export function MatchPage() {
   const { id } = useParams();
-  const live = useLiveMatch(id ?? null);
+  const chatHandlerRef = useRef<(event: ChatEvent) => void>(() => {});
+  const onChat = useCallback((event: ChatEvent) => {
+    chatHandlerRef.current(event);
+  }, []);
+  const live = useLiveMatch(id ?? null, { onChat });
+  const chat = useMatchChat(id ?? null, live.chatReconnectVersion);
+  useEffect(() => {
+    chatHandlerRef.current = chat.receiveLiveMessage;
+  }, [chat.receiveLiveMessage]);
   return live.match ? (
     <div className="container detail">
       <h1>Match centre</h1>
@@ -62,6 +71,7 @@ export function MatchPage() {
         transitioning={live.transitioning}
         error={live.error}
         retry={live.retry}
+        chat={chat}
       />
     </div>
   ) : live.loading ? (

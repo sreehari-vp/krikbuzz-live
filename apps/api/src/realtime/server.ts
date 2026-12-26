@@ -1,4 +1,8 @@
-import type { BallEvent, LeaderboardUpdatedEvent } from "@krikbuzz/shared";
+import type {
+  BallEvent,
+  ChatEvent,
+  LeaderboardUpdatedEvent,
+} from "@krikbuzz/shared";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import pino from "pino";
@@ -6,6 +10,7 @@ import WebSocket, { WebSocketServer } from "ws";
 import type { AppConfig } from "../config/env.js";
 import {
   subscribeToBalls,
+  subscribeToChatMessages,
   subscribeToLeaderboardUpdates,
 } from "../cricket/events.js";
 import { createMetrics } from "./metrics.js";
@@ -16,6 +21,7 @@ type Subscribe = (listener: (event: BallEvent) => void) => () => void;
 type SubscribeLeaderboard = (
   listener: (event: LeaderboardUpdatedEvent) => void,
 ) => () => void;
+type SubscribeChat = (listener: (event: ChatEvent) => void) => () => void;
 
 function reject(socket: Duplex, status: number, reason: string): void {
   if (!socket.writable) return;
@@ -49,6 +55,7 @@ export class RealtimeServer {
   >();
   private readonly unsubscribe: () => void;
   private readonly unsubscribeLeaderboard: () => void;
+  private readonly unsubscribeChat: () => void;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private readonly log: ReturnType<typeof pino>;
   private accepting = true;
@@ -60,6 +67,7 @@ export class RealtimeServer {
     private readonly store: ReplayStore = postgresReplayStore,
     subscribe: Subscribe = subscribeToBalls,
     subscribeLeaderboard: SubscribeLeaderboard = subscribeToLeaderboardUpdates,
+    subscribeChat: SubscribeChat = subscribeToChatMessages,
   ) {
     this.log = pino({
       name: "realtime",
@@ -76,6 +84,7 @@ export class RealtimeServer {
     this.unsubscribeLeaderboard = subscribeLeaderboard((event) =>
       this.broadcastLeaderboard(event),
     );
+    this.unsubscribeChat = subscribeChat((event) => this.broadcastChat(event));
     this.heartbeat = setInterval(
       () => this.pingClients(),
       config.WS_HEARTBEAT_MS,
@@ -252,6 +261,13 @@ export class RealtimeServer {
     for (const session of group) session.sendNotification(payload);
   }
 
+  private broadcastChat(event: ChatEvent): void {
+    const group = this.subscriptions.get(event.matchId);
+    if (!group) return;
+    const payload = JSON.stringify(event);
+    for (const session of group) session.sendNotification(payload);
+  }
+
   private pingClients(): void {
     for (const group of this.subscriptions.values()) {
       for (const session of group) {
@@ -282,6 +298,7 @@ export class RealtimeServer {
     clearInterval(this.heartbeat);
     this.unsubscribe();
     this.unsubscribeLeaderboard();
+    this.unsubscribeChat();
     for (const group of this.subscriptions.values())
       for (const session of group) session.close(1001, "Server restarting");
     await new Promise<void>((resolve) => {

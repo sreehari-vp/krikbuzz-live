@@ -1,11 +1,17 @@
-import type { BallEvent, LeaderboardUpdatedEvent } from "@krikbuzz/shared";
+import type {
+  BallEvent,
+  ChatEvent,
+  LeaderboardUpdatedEvent,
+} from "@krikbuzz/shared";
 
 type BallListener = (event: BallEvent) => void | Promise<void>;
 type LeaderboardListener = (
   event: LeaderboardUpdatedEvent,
 ) => void | Promise<void>;
+type ChatListener = (event: ChatEvent) => void | Promise<void>;
 const listeners = new Set<BallListener>();
 const leaderboardListeners = new Set<LeaderboardListener>();
+const chatListeners = new Set<ChatListener>();
 
 export function subscribeToBalls(listener: BallListener): () => void {
   listeners.add(listener);
@@ -41,6 +47,23 @@ export function publishLeaderboardUpdated(
         .then(() => listener(event))
         .catch(() => {
           process.stderr.write("Leaderboard event subscriber failed.\n");
+        });
+    });
+  }
+}
+
+export function subscribeToChatMessages(listener: ChatListener): () => void {
+  chatListeners.add(listener);
+  return () => chatListeners.delete(listener);
+}
+
+export function publishChatMessage(event: ChatEvent): void {
+  for (const listener of chatListeners) {
+    queueMicrotask(() => {
+      Promise.resolve()
+        .then(() => listener(event))
+        .catch(() => {
+          process.stderr.write("Chat event subscriber failed.\n");
         });
     });
   }
