@@ -1,4 +1,9 @@
-import type { BallEvent, StreamReadyEvent } from "@krikbuzz/shared";
+import type {
+  BallEvent,
+  LeaderboardUpdatedEvent,
+  MatchStreamMessage,
+  StreamReadyEvent,
+} from "@krikbuzz/shared";
 
 export type StreamStatus =
   | "connecting"
@@ -32,9 +37,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function parseStreamMessage(
-  raw: string,
-): BallEvent | StreamReadyEvent | null {
+export function parseStreamMessage(raw: string): MatchStreamMessage | null {
   let value: unknown;
   try {
     value = JSON.parse(raw);
@@ -49,6 +52,23 @@ export function parseStreamMessage(
     Number(value.seq) >= 0
   )
     return value as unknown as StreamReadyEvent;
+  if (
+    value.type === "leaderboard" &&
+    typeof value.matchId === "string" &&
+    Number.isSafeInteger(value.cycle) &&
+    Number(value.cycle) >= 1 &&
+    Number.isSafeInteger(value.innings) &&
+    (Number(value.innings) === 1 || Number(value.innings) === 2) &&
+    Number.isSafeInteger(value.over) &&
+    Number(value.over) >= 0 &&
+    Number(value.over) <= 19 &&
+    Number.isSafeInteger(value.settledCount) &&
+    Number(value.settledCount) >= 0 &&
+    Number.isSafeInteger(value.voidedCount) &&
+    Number(value.voidedCount) >= 0 &&
+    typeof value.updatedAt === "string"
+  )
+    return value as unknown as LeaderboardUpdatedEvent;
   if (value.type !== "ball" || !isRecord(value.score)) return null;
   const strings = [
     "matchId",
@@ -118,6 +138,7 @@ export class MatchStream {
     initialSequence: number,
     private readonly onUpdate: (state: StreamState) => void,
     private readonly onBall?: (ball: BallEvent) => void,
+    private readonly onLeaderboard?: (event: LeaderboardUpdatedEvent) => void,
   ) {
     if (
       !/^[A-Za-z0-9_-]{1,32}$/.test(matchId) ||
@@ -206,6 +227,11 @@ export class MatchStream {
       if (!parsed || parsed.matchId !== this.matchId) return;
       if (parsed.type === "ready") {
         this.update({ status: "connected" });
+        return;
+      }
+      if (parsed.type === "leaderboard") {
+        // Non-ball notifications must never advance the ball replay cursor.
+        this.onLeaderboard?.(parsed);
         return;
       }
       if (parsed.seq <= this.state.latestSeq) return;

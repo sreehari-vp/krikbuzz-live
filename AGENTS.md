@@ -1,4 +1,4 @@
-# Instructions for future Codex sessions
+# Instructions for future AI sessions
 
 ## Project context
 
@@ -15,11 +15,11 @@ Krikbuzz Live is an original cricket match centre for Accio Full Stack Developer
 
 ## Stable API contract
 
-`GET /api/health`; `POST /api/auth/signup` body `{ email, password, name }`; `POST /api/auth/login` body `{ email, password }`; `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>`; `WS /ws?matchId=<id>&since=<seq>`; `POST /api/matches/:id/predictions` body `{ innings, over, bucket }`; `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` body `{ text }`; `POST /api/matches/:id/ask` body `{ question }`; `POST /api/matches/:id/simulate` (admin only). Auth returns `{ token, user }`; protected requests use Bearer tokens; ball history returns `{ balls: [...] }`; WS ball messages carry `type: "ball"` and increasing integer `seq`; buckets are exactly `0-5`, `6-10`, `11+`; Ask returns `{ answer: "..." }`; abusive chat returns 422. Health, auth, match REST and public read-only WS streaming are implemented through Phase 4. Predictions, chat and AI remain planned.
+`GET /api/health`; `POST /api/auth/signup` body `{ email, password, name }`; `POST /api/auth/login` body `{ email, password }`; `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>`; `WS /ws?matchId=<id>&since=<seq>`; `POST /api/matches/:id/predictions` body `{ innings, over, bucket }`; `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` body `{ text }`; `POST /api/matches/:id/ask` body `{ question }`; `POST /api/matches/:id/simulate` (admin only). Auth returns `{ token, user }`; protected requests use Bearer tokens; ball history returns `{ balls: [...] }`; WS ball messages carry `type: "ball"` and increasing integer `seq`; buckets are exactly `0-5`, `6-10`, `11+`; Ask returns `{ answer: "..." }`; abusive chat returns 422. Health, auth, match REST, public read-only WS streaming, the live scoreboard frontend, and over predictions + realtime leaderboard are implemented through Phase 6. Chat and AI remain planned.
 
 ## Phase boundaries
 
-Do not implement later phase features unless explicitly asked. Current phase is in `PROGRESS.md`. The homepage match details are illustrative and must not be described as live, even though the backend now simulates a persistent demo match. Routes for future capabilities must remain clearly labeled placeholders until implemented.
+Do not implement later phase features unless explicitly asked. Current phase is in `PROGRESS.md`. The homepage and match centre display real live data persisted in PostgreSQL and streamed over WebSockets. Routes for future capabilities (chat, AI, analytics) must remain clearly labeled placeholders until implemented.
 
 ## Quality and documentation
 

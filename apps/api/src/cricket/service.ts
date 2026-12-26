@@ -2,7 +2,8 @@ import { Prisma, type Player } from "@prisma/client";
 import type { BallEvent } from "@krikbuzz/shared";
 import { db } from "../lib/db.js";
 import { createDemoCycle, createDemoInnings } from "./demo.js";
-import { publishCommittedBall } from "./events.js";
+import { publishCommittedBall, publishLeaderboardUpdated } from "./events.js";
+import { settlePredictionsInTx } from "../predictions/settlement.js";
 import { chooseOutcome } from "./outcomes.js";
 import {
   applyDelivery,
@@ -110,7 +111,7 @@ export function simulateOne(
   return serializeMatch(matchId, async () => {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        const event = await db.$transaction(
+        const committed = await db.$transaction(
           async (tx) => {
             // This lock is shared across API processes; read state only after it is acquired.
             await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext('krikbuzz-live'), hashtext(${matchId}))::text`;
@@ -302,8 +303,24 @@ export function simulateOne(
                 currentInningsNumber: nextInningsNumber,
               },
             });
+            let leaderboardEvent = null;
+            if (delivery.overComplete || delivery.inningsComplete) {
+              const settlement = await settlePredictionsInTx(tx, {
+                matchId,
+                cycleId: cycle.id,
+                cycleNumber: cycle.number,
+                inningsId: innings.id,
+                inningsNumber: innings.number,
+                over: delivery.over,
+                voidFutureOvers: delivery.inningsComplete,
+              });
+              leaderboardEvent = settlement.event;
+            }
             options.beforeCommit?.();
-            return serializeBall(ball, cycle.number, innings.number);
+            return {
+              event: serializeBall(ball, cycle.number, innings.number),
+              leaderboardEvent,
+            };
           },
           {
             isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -311,8 +328,10 @@ export function simulateOne(
             timeout: 10000,
           },
         );
-        publishCommittedBall(event);
-        return event;
+        publishCommittedBall(committed.event);
+        if (committed.leaderboardEvent)
+          publishLeaderboardUpdated(committed.leaderboardEvent);
+        return committed.event;
       } catch (error) {
         if (
           attempt < 2 &&

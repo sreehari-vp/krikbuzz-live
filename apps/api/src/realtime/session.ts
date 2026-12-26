@@ -61,6 +61,15 @@ export class ClientSession {
     if (!this.replaying) void this.drain().catch(() => this.fail());
   }
 
+  /**
+   * Sends a non-ball control notification (e.g. leaderboard invalidation) only
+   * once initial replay has completed. Never touches the ball buffer or cursor.
+   */
+  sendNotification(payload: string): void {
+    if (this.closed || this.replaying) return;
+    this.send(payload, "control");
+  }
+
   async start(): Promise<void> {
     const started = performance.now();
     try {

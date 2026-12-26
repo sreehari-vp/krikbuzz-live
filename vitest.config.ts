@@ -10,6 +10,9 @@ process.env.JWT_SECRET ??= localEnv.JWT_SECRET;
 export default defineConfig({
   test: {
     environment: "node",
+    // DB-backed suites share one test PostgreSQL instance with Serializable
+    // isolation; serializing test files avoids cross-file SSI false conflicts.
+    fileParallelism: false,
     setupFiles: ["./apps/web/src/test/setup.ts"],
     include: ["apps/**/*.{test,spec}.{ts,tsx}"],
     coverage: { reporter: ["text", "html"] },

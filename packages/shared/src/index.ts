@@ -76,7 +76,97 @@ export interface StreamReadyEvent {
   matchId: string;
   seq: number;
 }
-export type MatchStreamMessage = BallEvent | StreamReadyEvent;
+/** Non-ball notification indicating settled/voided predictions changed the leaderboard. */
+export interface LeaderboardUpdatedEvent {
+  type: "leaderboard";
+  matchId: string;
+  cycle: number;
+  innings: number;
+  over: number;
+  settledCount: number;
+  voidedCount: number;
+  updatedAt: string;
+}
+export type MatchStreamMessage =
+  BallEvent | StreamReadyEvent | LeaderboardUpdatedEvent;
+
+export const PREDICTION_BUCKETS = ["0-5", "6-10", "11+"] as const;
+export type PredictionBucket = (typeof PREDICTION_BUCKETS)[number];
+export type PredictionStatus = "pending" | "settled" | "void";
+export type PredictionDisplayStatus = "pending" | "locked" | "settled" | "void";
+export type PredictionEligibilityReason =
+  | "eligible"
+  | "match_completed"
+  | "innings_completed"
+  | "no_eligible_over"
+  | "already_predicted"
+  | "over_locked";
+
+/** Convert zero-based backend over index (0..19) to fan-facing over number (1..20). */
+export function displayOverNumber(over: number): number {
+  return over + 1;
+}
+
+export interface CreatePredictionRequest {
+  innings: number;
+  over: number;
+  bucket: PredictionBucket;
+  cycle?: number;
+}
+export interface PredictionRecord {
+  id: string;
+  matchId: string;
+  cycle: number;
+  innings: number;
+  over: number;
+  displayOver: number;
+  bucket: PredictionBucket;
+  status: PredictionStatus;
+  locked: boolean;
+  actualRuns: number | null;
+  actualBucket: PredictionBucket | null;
+  points: number | null;
+  createdAt: string;
+  settledAt: string | null;
+}
+export interface PredictionEligibility {
+  matchId: string;
+  cycle: number;
+  innings: number;
+  matchStatus: "live" | "completed";
+  eligible: boolean;
+  over: number | null;
+  displayOver: number | null;
+  reason: PredictionEligibilityReason;
+  currentOver: number;
+  currentOverStarted: boolean;
+  existingPrediction: PredictionRecord | null;
+}
+export interface CreatePredictionResponse {
+  prediction: PredictionRecord;
+}
+export interface PredictionHistoryResponse {
+  predictions: PredictionRecord[];
+}
+export interface PredictionEligibilityResponse {
+  eligibility: PredictionEligibility;
+}
+export interface LeaderboardEntry {
+  rank: number;
+  userId: string;
+  name: string;
+  totalPoints: number;
+  correctPredictions: number;
+  adjacentPredictions: number;
+  settledPredictions: number;
+}
+export interface LeaderboardResponse {
+  matchId: string;
+  scope: "match_cumulative";
+  entries: LeaderboardEntry[];
+  currentUserEntry: LeaderboardEntry | null;
+  updatedAt: string;
+}
 export interface MatchTeam {
   id: string;
   name: string;

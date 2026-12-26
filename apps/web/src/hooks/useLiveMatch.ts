@@ -110,6 +110,7 @@ export function useLiveMatch(id: string | null) {
   const [error, setError] = useState<string | null>(null);
   const [connection, setConnection] = useState<StreamStatus>("disconnected");
   const [scorecardSyncing, setScorecardSyncing] = useState(false);
+  const [leaderboardVersion, setLeaderboardVersion] = useState(0);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const current = useRef<MatchDetail | null>(null);
@@ -197,8 +198,10 @@ export function useLiveMatch(id: string | null) {
           (state) => {
             if (!active) return;
             setConnection(state.status);
-            if (state.status === "connected" && state.reconnects > 0)
+            if (state.status === "connected" && state.reconnects > 0) {
               scheduleRefresh();
+              setLeaderboardVersion((version) => version + 1);
+            }
             if (state.status === "error" && state.error) setError(state.error);
           },
           (ball) => {
@@ -209,6 +212,10 @@ export function useLiveMatch(id: string | null) {
             setMatch(next);
             setScorecardSyncing(true);
             scheduleRefresh();
+          },
+          () => {
+            if (!active) return;
+            setLeaderboardVersion((version) => version + 1);
           },
         );
         stream.start();
@@ -235,6 +242,7 @@ export function useLiveMatch(id: string | null) {
     scorecardSyncing: loadedId === id && scorecardSyncing,
     transitioning:
       loadedId === id && scorecardSyncing && isTransitioning(match),
+    leaderboardVersion: loadedId === id ? leaderboardVersion : 0,
     retry,
   };
 }

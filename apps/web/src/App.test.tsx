@@ -28,22 +28,44 @@ describe("web foundation", () => {
     );
     vi.stubGlobal(
       "fetch",
-      vi
-        .fn()
-        .mockImplementation((path: string) =>
-          Promise.resolve(
-            new Response(
-              JSON.stringify(
-                path === "/api/health"
-                  ? { status: "ok" }
-                  : path === "/api/matches"
-                    ? { matches: [match] }
-                    : { match },
-              ),
-              { status: 200 },
+      vi.fn().mockImplementation((path: string) =>
+        Promise.resolve(
+          new Response(
+            JSON.stringify(
+              path === "/api/health"
+                ? { status: "ok" }
+                : path === "/api/matches"
+                  ? { matches: [match] }
+                  : path.includes("/predictions/eligibility")
+                    ? {
+                        eligibility: {
+                          matchId: match.id,
+                          cycle: 1,
+                          innings: 1,
+                          matchStatus: "live",
+                          eligible: true,
+                          over: 0,
+                          displayOver: 1,
+                          reason: "eligible",
+                          currentOver: 0,
+                          currentOverStarted: false,
+                          existingPrediction: null,
+                        },
+                      }
+                    : path.includes("/leaderboard")
+                      ? {
+                          matchId: match.id,
+                          scope: "match_cumulative",
+                          entries: [],
+                          currentUserEntry: null,
+                          updatedAt: "2026-12-26T00:00:00.000Z",
+                        }
+                      : { match },
             ),
+            { status: 200 },
           ),
         ),
+      ),
     );
     render(<App />);
     expect(

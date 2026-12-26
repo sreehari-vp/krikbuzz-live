@@ -70,9 +70,9 @@ npm run db:seed:demo
 
 ## Feature status
 
-Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, and public read-only WebSocket streaming with ordered replay. The match card, main score, rates, player tables and factual recent-ball feed use real backend data.
+Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, and a realtime cumulative fan leaderboard.
 
-Planned: predictions, leaderboard, chat, AI, analytics, PWA and deployment. Their routes and panels remain clearly labeled previews.
+Planned: chat, AI, analytics, PWA and deployment. Their routes and panels remain clearly labeled previews.
 
 ### Cricket simulation and APIs
 
@@ -135,10 +135,16 @@ The homepage calls `GET /api/matches`, selects `demo` when present, then fetches
 
 On 2026-12-26, a clean `npm ci`, Prisma generation/migration check, lint, formatting, strict typecheck, 78 automated tests and build passed; final quality-gate details are in `PROGRESS.md`. Production health and SPA routing passed. The real browser stream updated the selected card and centre together; the six required viewport widths had no document overflow. An isolated accelerated browser run verified cycle rollover and new innings, then replayed missed balls to sequence 2648 after a server restart without a page refresh. The last score remained visible with a stale indication on disconnect. The brief completed-result moment was not captured live in the browser; its rendering is covered by a component test. Vite-proxied API and stream were connected. The rerun 50-client load check observed 1,000/1,000 deliveries with zero missing, duplicates or order errors and maximum 55 ms local receipt latency; the restart replay check passed with 15 replayed events. The Prisma advisory chain remains open. See [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md).
 
+### Phase 6 predictions and leaderboard
+
+Fans can predict total runs (including wides and no-balls) for eligible unstarted overs using `POST /api/matches/:id/predictions` with `{ innings, over, bucket }` (`"0-5"`, `"6-10"`, `"11+"`; backend over index is zero-based `0..19`, displayed as Over `1..20`). An optional `cycle` field prevents stale-cycle submissions without altering the mandatory contract. Submissions lock atomically via the match PostgreSQL advisory lock when the first delivery (legal, wide, or no-ball) commits. Overs settle atomically and idempotently (10 exact, 3 adjacent, 0 otherwise); partial innings-ending overs settle on actual runs and unstarted future overs are voided.
+
+`GET /api/matches/:id/leaderboard` returns cumulative `RANK()` standings (`scope: "match_cumulative"`) exposing only public display names and aggregate counts. `GET /api/matches/:id/predictions/eligibility` and authenticated `GET /api/matches/:id/predictions/me` power the sidebar, `/predictions`, and `/leaderboard` pages. After settlement commits, WebSockets emit a non-ball `type: "leaderboard"` invalidation event without advancing the ball sequence. See [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md).
+
 ## Planned deployment
 
 Build the shared package, API and web app, then run the API server as the single public origin. Express serves built static assets and `/api` while the same listener upgrades `/ws`. A later deployment can attach managed PostgreSQL and Redis without exposing separate browser origins. Reverse proxies must forward WebSocket upgrades; cross-instance Redis fanout and scheduler leadership are not implemented yet.
 
 ## Competition and AI use
 
-This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), and [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md).
+This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), and [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md).

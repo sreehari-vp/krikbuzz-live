@@ -13,13 +13,14 @@ enum Role {
 }
 
 model User {
-  id           String   @id @default(uuid()) @db.Uuid
-  name         String   @db.VarChar(80)
-  email        String   @unique @db.VarChar(254)
-  passwordHash String   @db.VarChar(255)
-  role         Role     @default(FAN)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  id           String       @id @default(uuid()) @db.Uuid
+  name         String       @db.VarChar(80)
+  email        String       @unique @db.VarChar(254)
+  passwordHash String       @db.VarChar(255)
+  role         Role         @default(FAN)
+  predictions  Prediction[]
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
 }
 
 enum PlayingRole {
@@ -39,6 +40,18 @@ enum DismissalType {
   CAUGHT
   LBW
   RUN_OUT
+}
+
+enum PredictionBucket {
+  ZERO_FIVE   @map("0-5")
+  SIX_TEN     @map("6-10")
+  ELEVEN_PLUS @map("11+")
+}
+
+enum PredictionStatus {
+  PENDING
+  SETTLED
+  VOID
 }
 
 model Team {
@@ -92,6 +105,7 @@ model Match {
   latestSeq            Int          @default(0)
   cycles               MatchCycle[]
   balls                Ball[]
+  predictions          Prediction[]
   createdAt            DateTime     @default(now())
   updatedAt            DateTime     @updatedAt
 }
@@ -111,7 +125,8 @@ model MatchCycle {
   result             String?   @db.VarChar(180)
   innings            Innings[]
   balls              Ball[]
-  createdAt          DateTime  @default(now())
+  predictions        Prediction[]
+  createdAt          DateTime     @default(now())
   completedAt        DateTime?
 
   @@unique([matchId, number])
@@ -146,6 +161,7 @@ model Innings {
   balls             Ball[]
   battingStats      BatterInningsStats[]
   bowlingStats      BowlerInningsStats[]
+  predictions       Prediction[]
   createdAt         DateTime             @default(now())
   completedAt       DateTime?
 
@@ -215,5 +231,31 @@ model Ball {
 
   @@unique([matchId, seq])
   @@index([inningsId, seq])
+  @@index([inningsId, over])
   @@index([cycleId, seq])
+}
+
+model Prediction {
+  id           String            @id @default(uuid()) @db.Uuid
+  userId       String            @db.Uuid
+  matchId      String            @db.VarChar(32)
+  cycleId      String            @db.Uuid
+  inningsId    String            @db.Uuid
+  over         Int
+  bucket       PredictionBucket
+  status       PredictionStatus  @default(PENDING)
+  actualRuns   Int?
+  actualBucket PredictionBucket?
+  points       Int?
+  createdAt    DateTime          @default(now())
+  settledAt    DateTime?
+  user         User              @relation(fields: [userId], references: [id])
+  match        Match             @relation(fields: [matchId], references: [id])
+  cycle        MatchCycle        @relation(fields: [cycleId], references: [id])
+  innings      Innings           @relation(fields: [inningsId], references: [id])
+
+  @@unique([userId, cycleId, inningsId, over])
+  @@index([inningsId, over, status])
+  @@index([matchId, status, userId])
+  @@index([userId, matchId, createdAt])
 }

@@ -1,25 +1,25 @@
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import {
-  Activity,
-  ArrowUpRight,
-  ListOrdered,
-  MessageCircle,
-  Radio,
-  Target,
-  Trophy,
-  Waves,
-} from "lucide-react";
-import type { InningsDetail, MatchDetail, MatchTeam } from "@krikbuzz/shared";
-import { DEMO_MATCH_ID } from "@krikbuzz/shared";
 import {
   FixtureList,
   ScoreDisplay,
   TeamMark,
 } from "../components/cricket/MatchCard";
+import { LeaderboardSidebarCard } from "../components/cricket/LeaderboardCard";
+import { PredictionPanel } from "../components/cricket/PredictionPanel";
 import { ApiStatus } from "../components/layout/ApiStatus";
 import { EmptyState, ErrorState, LoadingState } from "../components/ui";
 import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
+import { usePredictions } from "../hooks/usePredictions";
+import {
+  Activity,
+  ListOrdered,
+  MessageCircle,
+  Radio,
+  Waves,
+} from "lucide-react";
+import type { InningsDetail, MatchDetail, MatchTeam } from "@krikbuzz/shared";
+import { DEMO_MATCH_ID } from "@krikbuzz/shared";
+import { useSearchParams } from "react-router-dom";
 import {
   ballDescription,
   ballLabel,
@@ -382,23 +382,41 @@ export function MatchCentre({
   );
 }
 
-function FanSidebar() {
+function FanSidebar({
+  matchId,
+  match,
+  connection,
+  leaderboardVersion,
+}: {
+  matchId: string | null;
+  match: MatchDetail | null;
+  connection: StreamStatus;
+  leaderboardVersion: number;
+}) {
+  const predictions = usePredictions({
+    matchId,
+    match,
+    leaderboardVersion,
+    leaderboardLimit: 5,
+    historyLimit: 5,
+    includeHistory: true,
+  });
+  const latestSettled =
+    predictions.history.find((item) => item.status === "settled") ?? null;
   return (
     <aside className="fan-side">
-      <section className="panel side-card">
-        <h2>
-          <Target /> Predict the next over
-        </h2>
-        <p>Predict how many runs the batting side will score.</p>
-        <div className="buckets">
-          {["0–5", "6–10", "11+"].map((bucket) => (
-            <b key={bucket}>{bucket}</b>
-          ))}
-        </div>
-        <Link to="/predictions">
-          Predictions open in Phase 6 <ArrowUpRight />
-        </Link>
-      </section>
+      <PredictionPanel
+        eligibility={predictions.eligibility}
+        loading={predictions.eligibilityLoading}
+        error={predictions.eligibilityError}
+        submitting={predictions.submitting}
+        submitError={predictions.submitError}
+        submitNotice={predictions.submitNotice}
+        onSubmit={predictions.submit}
+        onRetry={predictions.refresh}
+        latestSettled={latestSettled}
+        compact
+      />
       <section className="panel side-card">
         <h2>
           <MessageCircle /> Ask the Match
@@ -415,15 +433,13 @@ function FanSidebar() {
         </ul>
         <small>AI answers arrive in Phase 8</small>
       </section>
-      <section className="panel side-card">
-        <h2>
-          <Trophy /> Fan leaderboard
-        </h2>
-        <p>Rankings open with the first prediction contest.</p>
-        <Link to="/leaderboard">
-          View leaderboard <ArrowUpRight />
-        </Link>
-      </section>
+      <LeaderboardSidebarCard
+        leaderboard={predictions.leaderboard}
+        loading={predictions.leaderboardLoading}
+        error={predictions.leaderboardError}
+        connection={connection}
+        onRetry={predictions.refresh}
+      />
     </aside>
   );
 }
@@ -488,7 +504,12 @@ export function Home() {
               />
             )}
           </div>
-          <FanSidebar />
+          <FanSidebar
+            matchId={selected?.id ?? null}
+            match={live.match}
+            connection={live.connection}
+            leaderboardVersion={live.leaderboardVersion}
+          />
         </div>
       </div>
     </>

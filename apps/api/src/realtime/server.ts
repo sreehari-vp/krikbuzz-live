@@ -1,15 +1,21 @@
-import type { BallEvent } from "@krikbuzz/shared";
+import type { BallEvent, LeaderboardUpdatedEvent } from "@krikbuzz/shared";
 import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import pino from "pino";
 import WebSocket, { WebSocketServer } from "ws";
 import type { AppConfig } from "../config/env.js";
-import { subscribeToBalls } from "../cricket/events.js";
+import {
+  subscribeToBalls,
+  subscribeToLeaderboardUpdates,
+} from "../cricket/events.js";
 import { createMetrics } from "./metrics.js";
 import { ClientSession } from "./session.js";
 import { postgresReplayStore, type ReplayStore } from "./store.js";
 
 type Subscribe = (listener: (event: BallEvent) => void) => () => void;
+type SubscribeLeaderboard = (
+  listener: (event: LeaderboardUpdatedEvent) => void,
+) => () => void;
 
 function reject(socket: Duplex, status: number, reason: string): void {
   if (!socket.writable) return;
@@ -42,6 +48,7 @@ export class RealtimeServer {
     { start: number; count: number }
   >();
   private readonly unsubscribe: () => void;
+  private readonly unsubscribeLeaderboard: () => void;
   private readonly heartbeat: ReturnType<typeof setInterval>;
   private readonly log: ReturnType<typeof pino>;
   private accepting = true;
@@ -52,6 +59,7 @@ export class RealtimeServer {
     private readonly config: AppConfig,
     private readonly store: ReplayStore = postgresReplayStore,
     subscribe: Subscribe = subscribeToBalls,
+    subscribeLeaderboard: SubscribeLeaderboard = subscribeToLeaderboardUpdates,
   ) {
     this.log = pino({
       name: "realtime",
@@ -65,6 +73,9 @@ export class RealtimeServer {
     });
     httpServer.on("upgrade", this.onUpgrade);
     this.unsubscribe = subscribe((event) => this.broadcast(event));
+    this.unsubscribeLeaderboard = subscribeLeaderboard((event) =>
+      this.broadcastLeaderboard(event),
+    );
     this.heartbeat = setInterval(
       () => this.pingClients(),
       config.WS_HEARTBEAT_MS,
@@ -234,6 +245,13 @@ export class RealtimeServer {
     this.metrics.broadcastEnqueueMsTotal += performance.now() - started;
   }
 
+  private broadcastLeaderboard(event: LeaderboardUpdatedEvent): void {
+    const group = this.subscriptions.get(event.matchId);
+    if (!group) return;
+    const payload = JSON.stringify(event);
+    for (const session of group) session.sendNotification(payload);
+  }
+
   private pingClients(): void {
     for (const group of this.subscriptions.values()) {
       for (const session of group) {
@@ -263,6 +281,7 @@ export class RealtimeServer {
     this.stopAccepting();
     clearInterval(this.heartbeat);
     this.unsubscribe();
+    this.unsubscribeLeaderboard();
     for (const group of this.subscriptions.values())
       for (const session of group) session.close(1001, "Server restarting");
     await new Promise<void>((resolve) => {

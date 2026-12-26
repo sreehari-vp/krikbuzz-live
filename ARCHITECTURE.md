@@ -140,6 +140,14 @@ Socket output and replay buffers have independent limits; a slow consumer closes
 
 This is a **single-instance realtime deployment**. PostgreSQL gives durable replay, but the in-process publisher does not broadcast to clients attached to other API replicas. Phase 10 needs Redis fanout, a single scheduler leader and sequence-gap repair after lost Pub/Sub messages. Redis Pub/Sub is not durable replay storage. A reverse proxy must forward WebSocket upgrades and preserve browser Origin; use `wss://` behind HTTPS. See [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md) for tests and load measurements.
 
+## Phase 6 predictions and realtime leaderboard
+
+- **Model & constraints:** Additive migration `20261226125000_predictions_leaderboard` adds `Prediction`, `PredictionBucket` (`0-5`, `6-10`, `11+`), and `PredictionStatus` (`PENDING`, `SETTLED`, `VOID`), unique per `(userId, cycleId, inningsId, over)`, plus `CHECK` constraints enforcing over `0..19`, non-negative `actualRuns`, points in `(0, 3, 10)`, and status/field invariants. `Ball(inningsId, over)` is indexed for fast locking and settlement.
+- **Concurrency & locking:** `submitPrediction`, `simulateOne`, and `settleCompletedOver` share `pg_advisory_xact_lock(hashtext('krikbuzz-live'), hashtext(matchId))`. Any committed `Ball` (legal, wide, or no-ball) locks the over. An optional `cycle` field guards against stale-cycle clicks without becoming mandatory.
+- **Settlement:** `settlePredictionsInTx` runs atomically inside `simulateOne` on `overComplete` or `inningsComplete`, using at most three batched `updateMany` calls per over (filtered by `status = 'PENDING'` for strict idempotency). Started partial overs settle on `SUM(Ball.runs)` (batter runs + extras); unstarted future overs are voided.
+- **Realtime:** Post-commit `publishLeaderboardUpdated` broadcasts `{ type: "leaderboard", ... }` to live non-replaying sockets only, bypassing `ClientSession`'s ball buffer and `lastSent` cursor. Clients refresh authoritative REST state on invalidation and on reconnect.
+- **Leaderboard:** `GET /api/matches/:id/leaderboard` runs a single parameterized SQL aggregation over `SETTLED` predictions joined with `User.name` (`scope: "match_cumulative"`), using `RANK() OVER (ORDER BY totalPoints DESC, correctPredictions DESC)` with alphabetical display tie-breaking and optional `currentUserEntry`.
+
 ## Implemented choices
 
 - Root npm workspaces coordinate install, scripts and shared dependency linking.
@@ -171,27 +179,27 @@ Express is intentionally small and familiar for a solo developer walkthrough. A 
 
 ## Mandatory API contract
 
-The routes below are the stable competition contract. Health, signup/login, match REST and WebSocket streaming are implemented through Phase 4. Other competition routes remain planned; clients receive a real not-found response until implemented.
+The routes below are the stable competition contract. Health, signup/login, match REST, WebSocket streaming, live scoreboard, over predictions, and realtime leaderboard are implemented through Phase 6. Chat and AI remain planned; clients receive a real not-found response until implemented.
 
-| Method | Path                                 | Phase 3 status / contract                                                       |
-| ------ | ------------------------------------ | ------------------------------------------------------------------------------- |
-| GET    | `/api/health`                        | Implemented; exact body `{ "status": "ok" }`                                    |
-| POST   | `/api/auth/signup`                   | Implemented; body `{ email, password, name }`; 201 `{ token, user }`            |
-| POST   | `/api/auth/login`                    | Implemented; body `{ email, password }`; 200 `{ token, user }`                  |
-| GET    | `/api/matches`                       | Implemented; `{ matches: [...] }`                                               |
-| GET    | `/api/matches/:id/balls?since=<seq>` | Implemented; history `{ balls: [...] }`                                         |
-| WS     | `/ws?matchId=<id>&since=<seq>`       | Implemented; canonical `type: "ball"` and increasing integer `seq`              |
-| POST   | `/api/matches/:id/predictions`       | Planned; body `{ innings, over, bucket }`; buckets exactly `0-5`, `6-10`, `11+` |
-| GET    | `/api/matches/:id/leaderboard`       | Planned                                                                         |
-| POST   | `/api/matches/:id/chat`              | Planned; body `{ text }`; abusive messages return HTTP 422                      |
-| POST   | `/api/matches/:id/ask`               | Planned; body `{ question }`; response `{ answer: "..." }`                      |
-| POST   | `/api/matches/:id/simulate`          | Implemented; admin only, one delivery, `{ ball }`                               |
+| Method | Path                                 | Phase 3 status / contract                                                          |
+| ------ | ------------------------------------ | ---------------------------------------------------------------------------------- |
+| GET    | `/api/health`                        | Implemented; exact body `{ "status": "ok" }`                                       |
+| POST   | `/api/auth/signup`                   | Implemented; body `{ email, password, name }`; 201 `{ token, user }`               |
+| POST   | `/api/auth/login`                    | Implemented; body `{ email, password }`; 200 `{ token, user }`                     |
+| GET    | `/api/matches`                       | Implemented; `{ matches: [...] }`                                                  |
+| GET    | `/api/matches/:id/balls?since=<seq>` | Implemented; history `{ balls: [...] }`                                            |
+| WS     | `/ws?matchId=<id>&since=<seq>`       | Implemented; canonical `type: "ball"` and increasing integer `seq`                 |
+| POST   | `/api/matches/:id/predictions`       | Implemented (fan Bearer token); body `{ innings, over, bucket }`; optional `cycle` |
+| GET    | `/api/matches/:id/leaderboard`       | Implemented (public); cumulative `RANK()` leaderboard                              |
+| POST   | `/api/matches/:id/chat`              | Planned; body `{ text }`; abusive messages return HTTP 422                         |
+| POST   | `/api/matches/:id/ask`               | Planned; body `{ question }`; response `{ answer: "..." }`                         |
+| POST   | `/api/matches/:id/simulate`          | Implemented; admin only, one delivery, `{ ball }`                                  |
 
 Protected requests use `Authorization: Bearer <token>`. The permanent demo match ID is `demo`.
 
 Phase 2 also implements `GET /api/auth/me` returning `{ user }` for a valid Bearer token and `GET /api/auth/admin-check` returning 204 for admins, 403 for fans. The latter verifies role middleware without adding simulator behavior.
 
-Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. Phase 4 adds the public read-only `WS /ws` stream. It sends canonical persisted ball events and a distinct `{ type: "ready", matchId, seq }` control message after the initial replay boundary.
+Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. Phase 4 adds the public read-only `WS /ws` stream. It sends canonical persisted ball events and a distinct `{ type: "ready", matchId, seq }` control message after the initial replay boundary. Phase 6 adds `GET /api/matches/:id/predictions/eligibility`, authenticated `GET /api/matches/:id/predictions/me`, and the non-ball `type: "leaderboard"` WebSocket invalidation notification.
 
 ## Frontend design direction
 

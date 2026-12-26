@@ -6,8 +6,8 @@
 | 2     | Database and authentication | Complete locally; remote CI unverified                   |
 | 3     | Cricket simulation engine   | Complete locally; remote CI unverified                   |
 | 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                   |
-| 5     | Live match frontend         | Complete locally; remote CI and developer review pending |
-| 6     | Predictions and leaderboard | Not started                                              |
+| 5     | Live match frontend         | Complete (committed as `4d4556d`)                        |
+| 6     | Predictions and leaderboard | Complete locally; browser check blocked by Chrome config |
 | 7     | Fan chat                    | Not started                                              |
 | 8     | AI match intelligence       | Not started                                              |
 | 9     | Analytics and UI polish     | Not started                                              |
@@ -110,4 +110,18 @@ Review the local result and explicitly approve a Git checkpoint before any commi
 
 ### Phase 5 remaining checks and next action
 
-`git diff --check` found no whitespace errors; tracked-file names contained no real `.env`, generated `dist`, `node_modules`, logs or TypeScript cache. An accelerated browser run verified rollover, replay of missed deliveries and a stale indication on disconnect. The brief completed-result moment was not captured live in the browser; a component test verifies its rendering. Remote CI and deployment remain unverified. Next: review the local result, then explicitly approve a Git checkpoint before commit or push. Phase 6 should start only after that review.
+Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceeded from that checkpoint.
+
+## Phase 6 predictions and realtime leaderboard · 2026-12-26
+
+- Added additive migration `20261226125000_predictions_leaderboard` (`Prediction`, `PredictionBucket`, `PredictionStatus`, uniqueness on `(userId, cycleId, inningsId, over)`, `Ball(inningsId, over)` index, and `CHECK` constraints) and applied it to both `krikbuzz_live` and `krikbuzz_test`.
+- Added shared contracts (`PREDICTION_BUCKETS`, `displayOverNumber`, prediction/leaderboard DTOs, and `LeaderboardUpdatedEvent`) and backend modules under `apps/api/src/predictions/` (`scoring.ts`, `serialize.ts`, `service.ts`, `settlement.ts`, `read.ts`, `routes.ts`).
+- Integrated `settlePredictionsInTx` atomically into `simulateOne` (with batched `updateMany` per bucket filtered by `PENDING`), settling normal and mid-over innings-ending overs on actual total runs (including extras) and voiding unstarted future overs. Emits `type: "leaderboard"` post-commit only via `events.ts` to live non-replaying WS sockets without touching ball sequence/replay cursor.
+- Built reusable frontend prediction and leaderboard components (`PredictionPanel`, `LeaderboardSidebarCard`, `LeaderboardTable`), `predictionApi.ts`, `usePredictions.ts`, `PredictionsPage`, and `LeaderboardPage`; connected `Home.tsx` sidebar and `useLiveMatch` over a single WS connection per page.
+- Updated `vitest.config.ts` with `fileParallelism: false` to eliminate cross-file PostgreSQL `Serializable` SSI false conflicts against the shared test DB.
+- Quality gates passed: `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm run test` (**92 passed across 15 files**), and `npm run build`.
+- Production server smoke checks passed: exact `GET /api/health` (`{"status":"ok"}`), unknown API 404, `/predictions` and `/leaderboard` SPA 200, live eligibility and leaderboard JSON.
+- Live two-fan end-to-end smoke check on `demo` (cycle 6, innings 1, over index `10` / Over 11) verified `201`/`201`, duplicate `409 DUPLICATE_PREDICTION`, 6 contiguous WS balls + live `type: "leaderboard"` event, real settlement (`10` pts exact / `3` pts adjacent on `5` runs), leaderboard ranking without emails, and isolated history. Both synthetic smoke users were deleted afterward.
+- Realtime regression benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 993–1012), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **45 ms**, max cadence **2,094 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
+- Dependency audits: full and `--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings (`prisma -> @prisma/config -> deepmerge-ts/effect`); no new advisories were added.
+- **Unverified / remaining:** Automated browser verification could not connect to Chrome (`DevToolsActivePort` missing — Chrome remote debugging not enabled), so visual responsive/theme screenshots were not captured. Next: developer review, optional browser check with Chrome remote debugging enabled, then explicit Git checkpoint approval before commit/push.

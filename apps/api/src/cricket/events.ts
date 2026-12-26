@@ -1,7 +1,11 @@
-import type { BallEvent } from "@krikbuzz/shared";
+import type { BallEvent, LeaderboardUpdatedEvent } from "@krikbuzz/shared";
 
 type BallListener = (event: BallEvent) => void | Promise<void>;
+type LeaderboardListener = (
+  event: LeaderboardUpdatedEvent,
+) => void | Promise<void>;
 const listeners = new Set<BallListener>();
+const leaderboardListeners = new Set<LeaderboardListener>();
 
 export function subscribeToBalls(listener: BallListener): () => void {
   listeners.add(listener);
@@ -16,6 +20,27 @@ export function publishCommittedBall(event: BallEvent): void {
         .catch(() => {
           // A future subscriber failure must not roll back or block committed cricket state.
           process.stderr.write("Cricket event subscriber failed.\n");
+        });
+    });
+  }
+}
+
+export function subscribeToLeaderboardUpdates(
+  listener: LeaderboardListener,
+): () => void {
+  leaderboardListeners.add(listener);
+  return () => leaderboardListeners.delete(listener);
+}
+
+export function publishLeaderboardUpdated(
+  event: LeaderboardUpdatedEvent,
+): void {
+  for (const listener of leaderboardListeners) {
+    queueMicrotask(() => {
+      Promise.resolve()
+        .then(() => listener(event))
+        .catch(() => {
+          process.stderr.write("Leaderboard event subscriber failed.\n");
         });
     });
   }
