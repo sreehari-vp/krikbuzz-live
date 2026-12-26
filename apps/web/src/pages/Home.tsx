@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -9,151 +10,378 @@ import {
   Trophy,
   Waves,
 } from "lucide-react";
+import type { InningsDetail, MatchDetail, MatchTeam } from "@krikbuzz/shared";
+import { DEMO_MATCH_ID } from "@krikbuzz/shared";
 import {
   FixtureList,
   ScoreDisplay,
   TeamMark,
 } from "../components/cricket/MatchCard";
 import { ApiStatus } from "../components/layout/ApiStatus";
-import { demo, type Fixture } from "../lib/fixtures";
-const balls = ["1", "4", "0", "1", "6", "2"];
+import { EmptyState, ErrorState, LoadingState } from "../components/ui";
+import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
+import {
+  ballDescription,
+  ballLabel,
+  matchSituation,
+  teamScore,
+} from "../lib/cricketDisplay";
+import type { StreamStatus } from "../lib/matchStream";
+
 const tabs = ["Live", "Scorecard", "Commentary", "Analytics", "Chat"] as const;
-export function MatchCentre({ match = demo }: { match?: Fixture }) {
-  const [query, setQuery] = useSearchParams();
-  const tab = tabs.find((t) => t.toLowerCase() === query.get("view")) ?? "Live";
-  const [first, second] = match.teams;
+
+function ScoreTable({ innings }: { innings: InningsDetail }) {
   return (
-    <section className="panel centre">
+    <div className="score-tables">
+      <table className="batting">
+        <caption>Batting · innings {innings.number}</caption>
+        <thead>
+          <tr>
+            {["Batter", "R", "B", "4s", "6s", "SR"].map((head) => (
+              <th key={head}>{head}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {innings.batting.map((player) => (
+            <tr key={player.playerId}>
+              <td>
+                {player.name}
+                {!innings.complete &&
+                (player.playerId === innings.strikerId ||
+                  player.playerId === innings.nonStrikerId)
+                  ? " *"
+                  : ""}
+                {!innings.complete && player.playerId === innings.strikerId && (
+                  <small> striker</small>
+                )}
+                {!innings.complete &&
+                  player.playerId === innings.nonStrikerId && (
+                    <small> non-striker</small>
+                  )}
+                {player.dismissed && (
+                  <small> {player.dismissal?.replace("_", " ") ?? "out"}</small>
+                )}
+              </td>
+              <td>{player.runs}</td>
+              <td>{player.balls}</td>
+              <td>{player.fours}</td>
+              <td>{player.sixes}</td>
+              <td>{player.strikeRate?.toFixed(2) ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <table className="batting">
+        <caption>Bowling</caption>
+        <thead>
+          <tr>
+            {["Bowler", "O", "R", "W", "Econ"].map((head) => (
+              <th key={head}>{head}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {innings.bowling.map((player) => (
+            <tr key={player.playerId}>
+              <td>
+                {player.name}
+                {!innings.complete && player.playerId === innings.bowlerId
+                  ? " *"
+                  : ""}
+              </td>
+              <td>{player.overs}</td>
+              <td>{player.runsConceded}</td>
+              <td>{player.wickets}</td>
+              <td>{player.economy?.toFixed(2) ?? "—"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="innings-note">
+        Extras {innings.extras} · Partnership {innings.partnership.runs} (
+        {innings.partnership.balls} balls)
+      </p>
+      {innings.fallOfWickets.length > 0 && (
+        <p className="innings-note">
+          Fall of wickets:{" "}
+          {innings.fallOfWickets
+            .map(
+              (wicket) => `${wicket.score}/${wicket.wickets} (${wicket.over})`,
+            )
+            .join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function ScoreRow({
+  match,
+  team,
+  transitioning,
+}: {
+  match: MatchDetail;
+  team: MatchTeam;
+  transitioning: boolean;
+}) {
+  return (
+    <div className="score-row">
+      <TeamMark team={team} />
+      <strong>{team.shortName}</strong>
+      <ScoreDisplay score={transitioning ? null : teamScore(match, team)} />
+    </div>
+  );
+}
+
+export function MatchCentre({
+  match,
+  connection,
+  scorecardSyncing,
+  transitioning,
+  error,
+  retry,
+}: {
+  match: MatchDetail;
+  connection: StreamStatus;
+  scorecardSyncing: boolean;
+  transitioning: boolean;
+  error?: string | null;
+  retry?: () => void;
+}) {
+  const [query, setQuery] = useSearchParams();
+  const [selectedInnings, setSelectedInnings] = useState<{
+    cycle: number;
+    number: number;
+  } | null>(null);
+  const tab =
+    tabs.find((item) => item.toLowerCase() === query.get("view")) ?? "Live";
+  const currentInnings = match.inningsDetails.find(
+    (inning) => inning.number === match.innings,
+  );
+  const recent = transitioning
+    ? []
+    : match.recentBalls.filter((ball) => ball.cycle === match.cycle);
+  const shownInnings =
+    selectedInnings?.cycle === match.cycle
+      ? selectedInnings.number
+      : match.innings;
+  const selectedScorecard = match.inningsDetails.find(
+    (inning) => inning.number === shownInnings,
+  );
+  const battingTeam =
+    match.battingTeamId === match.homeTeam.id ? match.homeTeam : match.awayTeam;
+  return (
+    <section className="panel centre" aria-label="Match centre">
       <div className="score-photo">
         <div className="score-ink">
           <div className="kicker">
             <span className="onair">
-              {match.id === demo.id ? "Demo preview" : "Fixture preview"}
-            </span>{" "}
-            {match.format} · {match.ground}
+              {transitioning
+                ? "Synchronizing"
+                : match.status === "live"
+                  ? "Live match"
+                  : "Match complete"}
+            </span>
+            {match.format} · {match.venue}
           </div>
           <h2>
-            {first.name} <i>vs</i> {second.name}
+            {match.homeTeam.name} <i>vs</i> {match.awayTeam.name}
           </h2>
-          {match.teams.map((team) => (
-            <div className="score-row" key={team.abbr}>
-              <TeamMark team={team} />
-              <strong>{team.abbr}</strong>
-              <ScoreDisplay team={team} />
-            </div>
-          ))}
-          <p>{match.summary}</p>
+          <ScoreRow
+            match={match}
+            team={match.homeTeam}
+            transitioning={transitioning}
+          />
+          <ScoreRow
+            match={match}
+            team={match.awayTeam}
+            transitioning={transitioning}
+          />
+          <p>
+            {transitioning
+              ? "Synchronizing the new innings…"
+              : `${matchSituation(match)} · ${battingTeam.name} batting`}
+            {!transitioning && match.lastResult
+              ? ` · Previous result: ${match.lastResult}`
+              : ""}
+          </p>
         </div>
       </div>
+      <div className="stream-state" role="status" aria-live="polite">
+        <span
+          className={
+            connection === "connected" ? "stream-dot connected" : "stream-dot"
+          }
+        />
+        {connection === "connected"
+          ? "Live updates connected"
+          : connection === "reconnecting"
+            ? "Reconnecting · score may be stale"
+            : connection === "synchronizing"
+              ? "Replaying missed balls"
+              : connection === "connecting"
+                ? "Connecting to live updates"
+                : connection === "error"
+                  ? "Unable to connect to live updates"
+                  : "Offline · score may be stale"}
+        <small> · Ball #{match.latestSeq}</small>
+      </div>
+      {error && <ErrorState message={error} {...(retry ? { retry } : {})} />}
       <div className="match-tabs" aria-label="Match views">
-        {tabs.map((t) => (
+        {tabs.map((item) => (
           <button
-            key={t}
-            aria-pressed={t === tab}
+            key={item}
+            aria-pressed={item === tab}
             onClick={() =>
-              setQuery({ view: t.toLowerCase() }, { preventScrollReset: true })
+              setQuery(
+                { view: item.toLowerCase() },
+                { preventScrollReset: true },
+              )
             }
           >
-            {t}
+            {item}
           </button>
         ))}
       </div>
       <div className="innings">
-        {tab === "Live" && match.id === demo.id ? (
-          <>
-            <h3>
-              <Activity /> Innings snapshot
-            </h3>
-            <div className="metrics">
-              {[
-                ["Target", "185"],
-                ["Current run rate", "8.44"],
-                ["Required rate", "11.29"],
-                ["Balls remaining", "34"],
-              ].map(([key, value]) => (
-                <div key={key}>
-                  <small>{key}</small>
-                  <strong>{value}</strong>
-                </div>
-              ))}
-            </div>
-            <div className="deliveries">
-              <b>Last 6 balls</b>
-              {balls.map((ball, i) => (
-                <span
-                  className={ball === "4" || ball === "6" ? "boundary" : ""}
-                  key={i}
-                >
-                  {ball}
-                </span>
-              ))}
-            </div>
-            <table className="batting">
-              <caption>
-                At the crease <small>Illustrative batting figures</small>
-              </caption>
-              <thead>
-                <tr>
-                  {["Batter", "R", "B", "4s", "6s", "SR"].map((h) => (
-                    <th key={h}>{h}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
+        {tab === "Live" &&
+          (transitioning ? (
+            <LoadingState label="Synchronizing new innings" />
+          ) : (
+            <>
+              <h3>
+                <Activity /> Innings {match.innings} snapshot
+              </h3>
+              <div className="metrics">
                 {[
-                  ["A. Nair", "48", "32", "5", "2", "150.00"],
-                  ["R. Dev", "22", "16", "2", "1", "137.50"],
-                ].map((row) => (
-                  <tr key={row[0]}>
-                    {row.map((v, i) => (
-                      <td key={i}>{v}</td>
-                    ))}
-                  </tr>
+                  ["Target", match.target ?? "—"],
+                  ["Current run rate", match.currentRunRate?.toFixed(2) ?? "—"],
+                  ["Required rate", match.requiredRunRate?.toFixed(2) ?? "—"],
+                  ["Balls remaining", match.legalBallsRemaining],
+                ].map(([key, value]) => (
+                  <div key={key}>
+                    <small>{key}</small>
+                    <strong>{value}</strong>
+                  </div>
                 ))}
-              </tbody>
-            </table>
-          </>
-        ) : tab === "Scorecard" ? (
+              </div>
+              <div className="deliveries">
+                <b>Recent balls</b>
+                {recent.slice(-6).map((ball) => (
+                  <span
+                    title={ballDescription(ball, match)}
+                    className={
+                      ball.wicket ? "wicket" : ball.runs >= 4 ? "boundary" : ""
+                    }
+                    key={ball.seq}
+                  >
+                    {ballLabel(ball)}
+                  </span>
+                ))}
+                {recent.length === 0 && <small>No balls yet</small>}
+              </div>
+              {scorecardSyncing && (
+                <p className="innings-note" role="status">
+                  Updating player figures…
+                </p>
+              )}
+              {currentInnings && <ScoreTable innings={currentInnings} />}
+            </>
+          ))}
+        {tab === "Scorecard" && (
           <>
             <h3>
               <ListOrdered /> Innings scorecard
             </h3>
-            {match.teams.map((t) => (
-              <div key={t.abbr} className="team-row">
-                <TeamMark team={t} />
-                <strong>{t.name}</strong>
-                <ScoreDisplay team={t} />
+            {!transitioning && (
+              <div className="innings-selector" aria-label="Choose innings">
+                {match.inningsDetails.map((inning) => (
+                  <button
+                    key={inning.number}
+                    aria-pressed={shownInnings === inning.number}
+                    onClick={() =>
+                      setSelectedInnings({
+                        cycle: match.cycle,
+                        number: inning.number,
+                      })
+                    }
+                  >
+                    Innings {inning.number}
+                    {inning.number === match.innings ? " · Current" : ""}
+                  </button>
+                ))}
               </div>
-            ))}
+            )}
+            {transitioning ? (
+              <LoadingState label="Synchronizing new innings" />
+            ) : (
+              scorecardSyncing &&
+              shownInnings === match.innings && (
+                <p className="innings-note" role="status">
+                  Updating scorecard…
+                </p>
+              )
+            )}
+            {!transitioning &&
+              selectedScorecard &&
+              [selectedScorecard].map((inning) => (
+                <div className="scorecard-innings" key={inning.number}>
+                  <div className="team-row">
+                    <TeamMark
+                      team={
+                        inning.battingTeamId === match.homeTeam.id
+                          ? match.homeTeam
+                          : match.awayTeam
+                      }
+                    />
+                    <strong>
+                      {inning.battingTeamId === match.homeTeam.id
+                        ? match.homeTeam.name
+                        : match.awayTeam.name}
+                    </strong>
+                    <ScoreDisplay score={inning.score} />
+                  </div>
+                  <ScoreTable innings={inning} />
+                </div>
+              ))}
           </>
-        ) : tab === "Commentary" && match.id === demo.id ? (
+        )}
+        {tab === "Commentary" && (
           <>
             <h3>
-              <Radio /> Sample commentary
+              <Radio /> Ball by ball
             </h3>
-            <p>
-              <b>14.2</b> · Two runs. The Comets turn the ball into the gap and
-              come back for the second.
-            </p>
+            {recent.length === 0 ? (
+              <p>No deliveries in this match cycle yet.</p>
+            ) : (
+              <ol className="commentary-list">
+                {[...recent].reverse().map((ball) => (
+                  <li key={ball.seq}>
+                    <b>#{ball.seq}</b> {ballDescription(ball, match)}
+                  </li>
+                ))}
+              </ol>
+            )}
           </>
-        ) : (
+        )}
+        {tab === "Analytics" && (
           <>
-            <h3>{tab === "Live" ? "Match situation" : tab}</h3>
-            <p>
-              {tab === "Live"
-                ? match.summary
-                : tab === "Chat"
-                  ? "Fan chat opens in Phase 7."
-                  : tab === "Analytics"
-                    ? "Match analytics arrive in Phase 9."
-                    : "Ball commentary is unavailable for this preview."}
-            </p>
+            <h3>Analytics</h3>
+            <p>Match analytics arrive in Phase 9.</p>
+          </>
+        )}
+        {tab === "Chat" && (
+          <>
+            <h3>Fan chat</h3>
+            <p>Fan chat opens in Phase 7.</p>
           </>
         )}
       </div>
     </section>
   );
 }
+
 function FanSidebar() {
   return (
     <aside className="fan-side">
@@ -161,10 +389,10 @@ function FanSidebar() {
         <h2>
           <Target /> Predict the next over
         </h2>
-        <p>How many runs will the Comets score?</p>
+        <p>Predict how many runs the batting side will score.</p>
         <div className="buckets">
-          {["0–5", "6–10", "11+"].map((b) => (
-            <b key={b}>{b}</b>
+          {["0–5", "6–10", "11+"].map((bucket) => (
+            <b key={bucket}>{bucket}</b>
           ))}
         </div>
         <Link to="/predictions">
@@ -181,8 +409,8 @@ function FanSidebar() {
             "Who is the top scorer?",
             "What is the required run rate?",
             "How many wickets have fallen?",
-          ].map((q) => (
-            <li key={q}>{q}</li>
+          ].map((question) => (
+            <li key={question}>{question}</li>
           ))}
         </ul>
         <small>AI answers arrive in Phase 8</small>
@@ -199,10 +427,35 @@ function FanSidebar() {
     </aside>
   );
 }
+
 export function Home() {
+  const directory = useMatchDirectory();
+  const selected =
+    directory.matches.find((match) => match.id === DEMO_MATCH_ID) ??
+    directory.matches[0];
+  const live = useLiveMatch(selected?.id ?? null);
+  const matches = directory.matches.map((match) =>
+    live.match?.id === match.id ? live.match : match,
+  );
   return (
     <>
-      <FixtureList />
+      {directory.loading ? (
+        <LoadingState label="Loading matches" />
+      ) : directory.error ? (
+        <ErrorState message={directory.error} retry={directory.retry} />
+      ) : directory.matches.length === 0 ? (
+        <EmptyState
+          title="No matches available"
+          detail="The match directory is empty."
+        />
+      ) : (
+        <FixtureList
+          matches={matches}
+          {...(live.transitioning && live.match
+            ? { transitioningMatchId: live.match.id }
+            : {})}
+        />
+      )}
       <div className="container">
         <header className="desk-title">
           <div>
@@ -214,7 +467,27 @@ export function Home() {
           <ApiStatus />
         </header>
         <div className="dashboard">
-          <MatchCentre />
+          <div>
+            {live.loading ? (
+              <LoadingState label="Loading match centre" />
+            ) : live.match ? (
+              <MatchCentre
+                match={live.match}
+                connection={live.connection}
+                scorecardSyncing={live.scorecardSyncing}
+                transitioning={live.transitioning}
+                error={live.error}
+                retry={live.retry}
+              />
+            ) : live.error ? (
+              <ErrorState message={live.error} retry={live.retry} />
+            ) : (
+              <EmptyState
+                title="Match centre unavailable"
+                detail="Select a match when one is available."
+              />
+            )}
+          </div>
           <FanSidebar />
         </div>
       </div>

@@ -16,7 +16,31 @@ flowchart LR
   Shared -. imported by .-> API
 ```
 
-The web and API are separate npm workspaces with independent build configurations and responsibilities. The `shared` package exports health, error, authentication and canonical cricket event contracts, plus the stable demo match ID. In development, Vite forwards `/api` and `/ws` to port 4000. In production, Express serves `apps/web/dist`, REST and WebSocket upgrades on one origin. The backend health endpoint has no database dependency. The frontend match desk still displays illustrative fixtures; it does not read the live API until Phase 5.
+The web and API are separate npm workspaces with independent build configurations and responsibilities. The `shared` package exports health, error, authentication and canonical cricket event contracts, plus the stable demo match ID. In development, Vite forwards `/api` and `/ws` to port 4000. In production, `production.ts` selects production mode before importing the server, and Express serves `apps/web/dist`, REST and WebSocket upgrades on one origin. The backend health endpoint has no database dependency. The frontend match desk reads real match data and subscribes to the selected match.
+
+## Phase 5 live match frontend
+
+```mermaid
+sequenceDiagram
+  participant Fan as React match page
+  participant API as Express REST
+  participant Stream as MatchStream
+  participant DB as PostgreSQL
+  Fan->>API: GET /api/matches/:id
+  API->>DB: Repeatable-read detail + latestSeq
+  API-->>Fan: MatchDetail snapshot at seq N
+  Fan->>Stream: /ws?matchId=id&since=N
+  Stream-->>Fan: Persisted N+1.. and live BallEvent
+  Fan->>Fan: Apply contiguous ball score and bounded recent feed
+  Fan->>API: Coalesced GET detail
+  API-->>Fan: Authoritative player stats and lifecycle at same seq
+```
+
+`useLiveMatch` owns the selected `MatchDetail`, the last applied cursor, one `MatchStream`, a cancellable detail refresh, and stream status. The homepage fetches a directory through `useMatchDirectory`, prefers `demo`, and gives its selected live state to both `MatchCard` and `MatchCentre`. `/match/:id` initializes from a shareable route and closes its old subscription on route changes or unmount. The REST client checks response shape; `MatchStream` validates ball messages, ignores duplicates and reconnects from the last successfully applied sequence. A ball first applies its authoritative `score` and integer legal-ball count. The event does not contain complete batting, bowling, target or new-cycle team data, so a short detail refresh is coalesced after a burst. One refresh is allowed to finish while later balls queue another. If its snapshot lags, contiguous recent events are reapplied over it without moving the socket cursor backward; an ahead or too-old snapshot is retried. Route changes and unmount abort outstanding requests. The scorecard stays in place with an updating note during ordinary balls. At an innings or cycle handoff, the old score is hidden until the new snapshot supplies team, target and scorecard. The history API is not downloaded on every delivery.
+
+`inningsScores` and current-cycle `result`/`status` are backward-compatible additions to the match summary derived from the existing database records. They let the card show both teams and the actual completed result without inferring the opposing score. Rate displays use the server's values, or the same legal-ball formula for an immediately applied event; `14.2` is overs notation for 86 legal balls, not a decimal number. The visible recent feed is bounded to 12 deliveries and uses factual descriptions; AI commentary remains Phase 8. Player tables are reconciled from the server because the ball event intentionally does not carry full player projections. The selected innings choice stays on a completed innings while new balls arrive and returns to the current innings after a cycle changes.
+
+The client sends no credentials on the public stream. Browser WebSocket Origins are allowed by explicit `CORS_ORIGIN` or matching request Host for a same-origin deployment; a reverse proxy must preserve Host and Origin. The public stream exposes only fictional match data. Cross-origin authentication and richer access rules would need a separate design. Redis fanout and multi-instance scheduler election remain Phase 10. A detail request per ball at the normal two-second cadence is simple and accurate for one demo match, but larger match and fan counts would need a compact authoritative scorecard event or shared client cache to reduce HTTP traffic.
 
 ## Phase 2 authentication
 
@@ -108,11 +132,11 @@ sequenceDiagram
   WS->>Client: Replay balls, then ready, then live balls
 ```
 
-`RealtimeServer` attaches a no-server `ws` instance to the existing HTTP listener. Upgrade validation checks exact path and query, existing match, non-future cursor and configured browser Origin. Missing `since` means zero and replays from the beginning. The public stream needs no JWT and accepts no application messages. A match-keyed registry holds active sessions. The Phase 3 publisher is subscribed once per API process and emits only after the transaction commits; a failed client cannot roll back the simulator.
+`RealtimeServer` attaches a no-server `ws` instance to the existing HTTP listener. Upgrade validation checks exact path and query, existing match, non-future cursor and allowed browser Origin (configured or same Host). Missing `since` means zero and replays from the beginning. The public stream needs no JWT and accepts no application messages. A match-keyed registry holds active sessions. The Phase 3 publisher is subscribed once per API process and emits only after the transaction commits; a failed client cannot roll back the simulator.
 
 `ClientSession` is registered before its replay high-water query, so concurrent publications are buffered. It reads rows where `seq > cursor` in bounded indexed batches through that high-water value, deduplicates buffered overlap, and drains live events in order. If a later publication exposes a sequence gap, it reads missing committed rows from PostgreSQL before sending the later event. Missing persisted data closes the stream for reconnect rather than silently skipping a ball. The `ready` control message follows initial replay. The persisted match-detail snapshot now uses a repeatable-read transaction so `latestSeq`, scorecards and recent balls describe one database snapshot for Phase 5's REST-then-WS flow.
 
-Socket output and replay buffers have independent limits; a slow consumer closes with retryable code 1013. A shared 25-second ping/pong interval removes stale sockets. Shutdown stops upgrades and the simulator, closes sessions, clears the timer and publisher subscription, then disconnects PostgreSQL. Metrics stay internal to the process. The browser `MatchStream` uses native WebSocket, last-processed-sequence reconnect, gap detection, bounded jittered backoff and lifecycle cleanup; it is not mounted into the illustrative scoreboard yet.
+Socket output and replay buffers have independent limits; a slow consumer closes with retryable code 1013. A shared 25-second ping/pong interval removes stale sockets. Shutdown stops upgrades and the simulator, closes sessions, clears the timer and publisher subscription, then disconnects PostgreSQL. Metrics stay internal to the process. The browser `MatchStream` uses native WebSocket, last-processed-sequence reconnect, gap detection, bounded jittered backoff and lifecycle cleanup; Phase 5 now mounts it through `useLiveMatch`.
 
 This is a **single-instance realtime deployment**. PostgreSQL gives durable replay, but the in-process publisher does not broadcast to clients attached to other API replicas. Phase 10 needs Redis fanout, a single scheduler leader and sequence-gap repair after lost Pub/Sub messages. Redis Pub/Sub is not durable replay storage. A reverse proxy must forward WebSocket upgrades and preserve browser Origin; use `wss://` behind HTTPS. See [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md) for tests and load measurements.
 

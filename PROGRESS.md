@@ -1,19 +1,19 @@
 # Phase progress
 
-| Phase | Name                        | Status                                         |
-| ----- | --------------------------- | ---------------------------------------------- |
-| 1     | Project foundation          | Complete; Docker services now verified healthy |
-| 2     | Database and authentication | Complete locally; remote CI unverified         |
-| 3     | Cricket simulation engine   | Complete locally; remote CI unverified         |
-| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified         |
-| 5     | Live match frontend         | Not started                                    |
-| 6     | Predictions and leaderboard | Not started                                    |
-| 7     | Fan chat                    | Not started                                    |
-| 8     | AI match intelligence       | Not started                                    |
-| 9     | Analytics and UI polish     | Not started                                    |
-| 10    | Bonus features and scaling  | Not started                                    |
-| 11    | Testing and security audit  | Not started                                    |
-| 12    | Deployment and walkthrough  | Not started                                    |
+| Phase | Name                        | Status                                                   |
+| ----- | --------------------------- | -------------------------------------------------------- |
+| 1     | Project foundation          | Complete; Docker services now verified healthy           |
+| 2     | Database and authentication | Complete locally; remote CI unverified                   |
+| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                   |
+| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                   |
+| 5     | Live match frontend         | Complete locally; remote CI and developer review pending |
+| 6     | Predictions and leaderboard | Not started                                              |
+| 7     | Fan chat                    | Not started                                              |
+| 8     | AI match intelligence       | Not started                                              |
+| 9     | Analytics and UI polish     | Not started                                              |
+| 10    | Bonus features and scaling  | Not started                                              |
+| 11    | Testing and security audit  | Not started                                              |
+| 12    | Deployment and walkthrough  | Not started                                              |
 
 ## Verification completed on 2026-12-24
 
@@ -93,3 +93,21 @@ The developer subsequently committed Phase 3 as `707c622`; Phase 4 began on a cl
 ### Phase 4 next action
 
 Review the local result and explicitly approve a Git checkpoint before any commit or push. Phase 5 can then connect the approved scorecard to the existing REST snapshot and WebSocket transport.
+
+## Phase 5 live match frontend · 2026-12-26
+
+- Replaced production illustrative fixtures with real `/api/matches` summaries. Home and directory prefer the stable `demo` match; `/match/:id` loads a shareable detail. The selected card and main match centre use one `useLiveMatch` state and one Phase 4 `MatchStream` connection.
+- Initial detail uses a repeatable-read snapshot and connects WebSocket from its `latestSeq`. Each contiguous event immediately applies its authoritative post-ball score and bounded recent feed. Coalesced detail refreshes reconcile player figures, partnership, innings, result and cycle; lagging snapshots are rebased with contiguous newer balls. Old-cycle scores are hidden during a transition rather than shown as current. A previous innings selection is retained through ordinary balls and reset on a new cycle.
+- Added backward-compatible current-cycle `inningsScores`, `result` and completed status to real match summaries. Added runtime frontend response validation, factual ball descriptions, scorecard selection, loading/error/empty states, and an explicit stream status. The old production fixture file was removed. Prediction, chat, AI and leaderboard panels remain planned.
+- Fixed root production startup: `apps/api/src/production.ts` selects production mode before loading configuration, so `npm run start` serves SPA routes even with a development `.env`. Fixed same-host production browser WebSocket Origin handling while retaining rejection of unconfigured cross-host Origins. Browser testing found a brief scorecard table flicker; the table now remains visible with an updating note during ordinary balls.
+- Clean `npm ci` passed after the sandboxed attempt failed with npm's “Exit handler never called”; the retried command with normal network access installed 493 packages. Prisma client generation needed the same network access after the clean install. `db:migrate:deploy` found two committed migrations and no pending changes. Docker PostgreSQL and Redis were healthy.
+- A production listener returned health 200 with exactly `{"status":"ok"}`, one real `demo` match, and `/match/demo` HTML 200. The first production run exposed the mode bug above (SPA 404); its corrected rerun passed. Vite and API development processes both started; proxied health and match detail returned 200, and a browser on port 5173 showed a connected stream.
+- Browser verification at 360×800, 390×844, 768×1024, 1024×768, 1440×900 and 1920×1080 found no document-wide overflow. The real card and centre both read 95/4 at sequence 679 and 101/4 at sequence 681 without refresh. Mobile navigation, previous innings selection through live deliveries, dark theme and the compact scorecard were checked. Screenshots were inspected in the browser session; no screenshot files were saved.
+- An isolated 50 ms test-database browser run exposed request starvation during rollover: canceling each refresh on every new ball left the UI synchronizing indefinitely. The hook now completes one request, queues another and rebases contiguous later balls over a lagging snapshot. The browser then showed cycle reset and new innings scores without refresh. After stopping its viewer server, advancing the same test database from another server and restarting the viewer, browser replay reached sequence 2648 and 107/4 (11.0), matching the detail API. When the viewer stopped, it retained the last score and showed reconnecting/stale state. The normal development database was not altered for this accelerated check.
+- Phase 4 rerun: 50 clients, 20 common deliveries, 1,000/1,000 observations, no missing/duplicate/out-of-order events, maximum local latency 55 ms, and maximum sampled cadence 2,080 ms. Three-client API restart replay recovered 15 events with zero missing/duplicate/out-of-order and no errors.
+- After the refresh-rebase fix and final display edits, `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` (**78 passed across 12 files**) and `npm run build` all passed. A first completed-result test assertion expected two exact text nodes when the centre included additional context; the corrected assertion checks the centre region. The first sandboxed test run could not reach the healthy database; elevated network access resolved it. One test rerun during concurrent workspace checks hit a transient PostgreSQL write conflict; sequential rerun passed. Remote CI has not run on this worktree.
+- `npm audit --omit=dev` still reports four high Prisma CLI/config chain entries (`prisma`, `@prisma/config`, `deepmerge-ts`, `effect`); npm's offered fix is a breaking Prisma 8 upgrade. The affected CLI/config modules are not invoked by match HTTP handlers. No forced upgrade was made.
+
+### Phase 5 remaining checks and next action
+
+`git diff --check` found no whitespace errors; tracked-file names contained no real `.env`, generated `dist`, `node_modules`, logs or TypeScript cache. An accelerated browser run verified rollover, replay of missed deliveries and a stale indication on disconnect. The brief completed-result moment was not captured live in the browser; a component test verifies its rendering. Remote CI and deployment remain unverified. Next: review the local result, then explicitly approve a Git checkpoint before commit or push. Phase 6 should start only after that review.

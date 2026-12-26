@@ -127,6 +127,13 @@ describe("persistent cricket API", () => {
       innings: 1,
       latestSeq: 0,
       score: { runs: 0, wickets: 0, legalBalls: 0, overs: "0.0" },
+      inningsScores: [
+        {
+          number: 1,
+          battingTeamId: demoTeams[0].id,
+          score: { runs: 0, wickets: 0, legalBalls: 0, overs: "0.0" },
+        },
+      ],
     });
     expect(detail.body.match.inningsDetails[0].batting).toHaveLength(2);
     expect(detail.body.match.inningsDetails[0].bowling).toHaveLength(1);

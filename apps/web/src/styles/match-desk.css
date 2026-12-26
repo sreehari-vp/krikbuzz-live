@@ -249,6 +249,76 @@ body {
   font-weight: 650;
   padding: 6px 0;
 }
+.rail-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-ink);
+}
+.stream-state {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 18px;
+  font-size: 11px;
+  color: var(--color-muted);
+  border-bottom: 1px solid var(--color-line);
+}
+.stream-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-muted);
+}
+.stream-dot.connected {
+  background: var(--color-brand);
+}
+.deliveries {
+  flex-wrap: wrap;
+}
+.deliveries .wicket {
+  background: #ae2638;
+  color: white;
+  border-color: #ae2638;
+}
+.score-tables {
+  overflow-x: auto;
+}
+.score-tables .batting {
+  min-width: 400px;
+}
+.scorecard-innings {
+  margin-top: 18px;
+}
+.innings-selector {
+  display: flex;
+  gap: 6px;
+  margin-top: 12px;
+}
+.innings-selector button {
+  padding: 7px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  color: var(--color-muted);
+}
+.innings-selector button[aria-pressed="true"] {
+  color: var(--color-brand);
+  background: var(--color-elevated);
+  border-color: var(--color-brand);
+}
+.innings-note {
+  color: var(--color-muted);
+  font-size: 12px;
+  margin-top: 10px;
+}
+.commentary-list {
+  list-style: none;
+  padding: 0;
+  margin: 14px 0 0;
+}
+.commentary-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--color-line);
+}
 .desk-title {
   padding: 19px 0 12px;
 }

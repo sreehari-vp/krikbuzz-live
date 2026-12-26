@@ -1,102 +1,119 @@
-import { useRef, useState } from "react";
+import { useRef } from "react";
+import type { CSSProperties } from "react";
+import type { MatchSummary, MatchTeam, ScoreSnapshot } from "@krikbuzz/shared";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Link } from "react-router-dom";
-import {
-  fixtures,
-  type Fixture,
-  type Side,
-  type MatchStatus,
-} from "../../lib/fixtures";
-export function TeamMark({ team }: { team: Side }) {
+import { matchSituation, teamScore } from "../../lib/cricketDisplay";
+
+export function TeamMark({ team }: { team: MatchTeam }) {
   return (
-    <span aria-hidden="true" className={`crest ${team.color}`}>
-      {team.abbr}
+    <span
+      aria-hidden="true"
+      className="crest"
+      style={{ "--team": team.brandColor } as CSSProperties}
+    >
+      {team.shortName}
     </span>
   );
 }
-export function ScoreDisplay({ team }: { team: Side }) {
+
+export function ScoreDisplay({ score }: { score: ScoreSnapshot | null }) {
   return (
     <span className="figures">
-      <b>{team.score ?? "—"}</b> {team.overs && <small>({team.overs})</small>}
+      <b>{score ? `${score.runs}/${score.wickets}` : "—"}</b>
+      {score && <small> ({score.overs})</small>}
     </span>
   );
 }
-export function MatchCard({ match }: { match: Fixture }) {
+
+export function MatchCard({
+  match,
+  transitioning = false,
+}: {
+  match: MatchSummary;
+  transitioning?: boolean;
+}) {
   return (
-    <article className="fixture">
+    <article
+      className="fixture"
+      aria-label={`${match.homeTeam.name} versus ${match.awayTeam.name}`}
+    >
       <div className="match-meta">
-        <b className={match.status.toLowerCase()}>{match.status} preview</b>
+        <b className={match.status}>
+          {match.status === "live" ? "Live" : "Completed"}
+        </b>
         <span>
-          {match.format} · {match.ground}
+          {match.format} · {match.venue}
         </span>
       </div>
-      {match.teams.map((team) => (
-        <div className="team-row" key={team.abbr}>
+      {[match.homeTeam, match.awayTeam].map((team) => (
+        <div className="team-row" key={team.id}>
           <TeamMark team={team} />
           <strong>{team.name}</strong>
-          <ScoreDisplay team={team} />
+          <ScoreDisplay score={transitioning ? null : teamScore(match, team)} />
         </div>
       ))}
-      <p>{match.summary}</p>
+      <p>
+        {transitioning
+          ? "Synchronizing new match cycle…"
+          : matchSituation(match)}
+      </p>
       <div className="fixture-links">
-        {["Scorecard", "Commentary"].map((tab) => (
-          <Link key={tab} to={`/match/${match.id}?view=${tab.toLowerCase()}`}>
-            {tab}
-            <ChevronRight size={12} />
-          </Link>
-        ))}
+        <Link to={`/match/${encodeURIComponent(match.id)}`}>
+          Match centre <ChevronRight size={12} />
+        </Link>
+        <Link to={`/match/${encodeURIComponent(match.id)}?view=scorecard`}>
+          Scorecard <ChevronRight size={12} />
+        </Link>
       </div>
     </article>
   );
 }
-export function FixtureList({ listing = false }: { listing?: boolean }) {
-  const [filter, setFilter] = useState<MatchStatus | "Featured matches">(
-    "Featured matches",
-  );
+
+export function FixtureList({
+  matches,
+  listing = false,
+  transitioningMatchId,
+}: {
+  matches: MatchSummary[];
+  listing?: boolean;
+  transitioningMatchId?: string;
+}) {
   const rail = useRef<HTMLDivElement>(null);
-  const visible = fixtures.filter(
-    (f) => filter === "Featured matches" || f.status === filter,
-  );
   return (
     <section
       className={listing ? "listing" : "strip"}
-      aria-label="Illustrative fixtures"
+      aria-label="Live matches"
     >
       <div className="container">
         <div className="rail-heading">
           <div className="filters">
-            {(
-              ["Featured matches", "Live", "Completed", "Upcoming"] as const
-            ).map((label) => (
-              <button
-                key={label}
-                aria-pressed={filter === label}
-                onClick={() => {
-                  setFilter(label);
-                  if (rail.current) rail.current.scrollLeft = 0;
-                }}
-              >
-                {label}
-              </button>
-            ))}
+            <span className="rail-label">Live matches ({matches.length})</span>
           </div>
-          {!listing && visible.length > 3 && (
+          {!listing && matches.length > 3 && (
             <div className="rail-controls">
-              {[-1, 1].map((dir) => (
-                <button
-                  key={dir}
-                  aria-label={dir < 0 ? "Previous fixtures" : "Next fixtures"}
-                  onClick={() => rail.current?.scrollBy({ left: dir * 320 })}
-                >
-                  {dir < 0 ? <ChevronLeft /> : <ChevronRight />}
-                </button>
-              ))}
+              <button
+                aria-label="Previous matches"
+                onClick={() => rail.current?.scrollBy({ left: -320 })}
+              >
+                <ChevronLeft />
+              </button>
+              <button
+                aria-label="Next matches"
+                onClick={() => rail.current?.scrollBy({ left: 320 })}
+              >
+                <ChevronRight />
+              </button>
             </div>
           )}
         </div>
         <div className={listing ? "fixture-grid" : "fixture-rail"} ref={rail}>
-          {visible.map((match) => (
-            <MatchCard key={match.id} match={match} />
+          {matches.map((match) => (
+            <MatchCard
+              key={match.id}
+              match={match}
+              transitioning={match.id === transitioningMatchId}
+            />
           ))}
         </div>
       </div>

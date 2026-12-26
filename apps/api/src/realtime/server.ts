@@ -18,6 +18,19 @@ function reject(socket: Duplex, status: number, reason: string): void {
   );
 }
 
+function sameOriginHost(origin: string, host: string | undefined): boolean {
+  if (!host) return false;
+  try {
+    const url = new URL(origin);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      url.host === host
+    );
+  } catch {
+    return false;
+  }
+}
+
 export class RealtimeServer {
   readonly metrics = createMetrics();
   private readonly wss: WebSocketServer;
@@ -119,7 +132,11 @@ export class RealtimeServer {
       return;
     }
     const origin = request.headers.origin;
-    if (origin && !this.config.CORS_ORIGIN.includes(origin)) {
+    if (
+      origin &&
+      !this.config.CORS_ORIGIN.includes(origin) &&
+      !sameOriginHost(origin, request.headers.host)
+    ) {
       this.invalid(403, "Forbidden", socket);
       return;
     }

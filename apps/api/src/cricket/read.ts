@@ -51,12 +51,17 @@ function summary(match: SummaryRecord): MatchSummary {
     awayTeam: team(match.awayTeam),
     venue: match.venue,
     format: "T20",
-    status: "live",
+    status: currentCycle?.result ? "completed" : "live",
     cycle: match.currentCycleNumber,
     innings: match.currentInningsNumber,
     latestSeq: match.latestSeq,
     battingTeamId: current.battingTeamId,
     score: scoreSnapshot(current.runs, current.wickets, current.legalBalls),
+    inningsScores: currentCycle!.innings.map((innings) => ({
+      number: innings.number,
+      battingTeamId: innings.battingTeamId,
+      score: scoreSnapshot(innings.runs, innings.wickets, innings.legalBalls),
+    })),
     target: current.target,
     runsRemaining,
     legalBallsRemaining,
@@ -68,6 +73,7 @@ function summary(match: SummaryRecord): MatchSummary {
     lastResult:
       match.cycles.find((cycle) => cycle.number < match.currentCycleNumber)
         ?.result ?? null,
+    result: currentCycle?.result ?? null,
   };
 }
 

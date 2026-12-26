@@ -26,7 +26,7 @@ function PlannedPage({
         description={description}
       />
       <div className="planned-panel">
-        <p>This experience is planned and is not available in Phase 1.</p>
+        <p>This experience is planned for a future phase.</p>
       </div>
     </ResponsiveContainer>
   );

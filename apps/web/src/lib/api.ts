@@ -50,7 +50,9 @@ export async function requestJson<T>(
   } catch (error) {
     if (error instanceof ApiError) throw error;
     if (error instanceof DOMException && error.name === "AbortError")
-      throw new ApiError("The request timed out.", 0, "TIMEOUT");
+      throw options.signal?.aborted
+        ? new ApiError("The request was cancelled.", 0, "ABORTED")
+        : new ApiError("The request timed out.", 0, "TIMEOUT");
     throw new ApiError("Could not connect to the API.", 0, "NETWORK_ERROR");
   } finally {
     clearTimeout(timer);

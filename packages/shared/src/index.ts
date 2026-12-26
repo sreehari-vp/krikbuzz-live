@@ -89,18 +89,24 @@ export interface MatchSummary {
   awayTeam: MatchTeam;
   venue: string;
   format: "T20";
-  status: "live";
+  status: "live" | "completed";
   cycle: number;
   innings: number;
   latestSeq: number;
   battingTeamId: string;
   score: ScoreSnapshot;
+  inningsScores: {
+    number: number;
+    battingTeamId: string;
+    score: ScoreSnapshot;
+  }[];
   target: number | null;
   runsRemaining: number | null;
   legalBallsRemaining: number;
   currentRunRate: number | null;
   requiredRunRate: number | null;
   lastResult: string | null;
+  result: string | null;
 }
 export interface BattingLine {
   playerId: string;

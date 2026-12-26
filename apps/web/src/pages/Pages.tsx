@@ -1,36 +1,84 @@
 import { Link, useParams } from "react-router-dom";
-import { fixtures } from "../lib/fixtures";
 import { FixtureList } from "../components/cricket/MatchCard";
 import { MatchCentre } from "./Home";
-import { PageHeader, ResponsiveContainer } from "../components/ui";
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  ResponsiveContainer,
+} from "../components/ui";
 import type { ReactNode } from "react";
 import { AuthForm } from "../features/auth/AuthForm";
+import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
+import { DEMO_MATCH_ID } from "@krikbuzz/shared";
 
 export function MatchesPage() {
+  const directory = useMatchDirectory();
+  const selected =
+    directory.matches.find((match) => match.id === DEMO_MATCH_ID) ??
+    directory.matches[0];
+  const live = useLiveMatch(selected?.id ?? null);
+  const matches = directory.matches.map((match) =>
+    live.match?.id === match.id ? live.match : match,
+  );
   return (
     <div className="list-page">
       <div className="container">
         <h1>Matches</h1>
-        <p>Illustrative fixtures and results</p>
+        <p>Live scores from the match engine</p>
       </div>
-      <FixtureList listing />
+      {directory.loading ? (
+        <LoadingState label="Loading matches" />
+      ) : directory.error ? (
+        <ErrorState message={directory.error} retry={directory.retry} />
+      ) : matches.length === 0 ? (
+        <EmptyState
+          title="No matches available"
+          detail="The match directory is empty."
+        />
+      ) : (
+        <FixtureList
+          matches={matches}
+          listing
+          {...(live.transitioning && live.match
+            ? { transitioningMatchId: live.match.id }
+            : {})}
+        />
+      )}
     </div>
   );
 }
 export function MatchPage() {
   const { id } = useParams();
-  const match = fixtures.find((f) => f.id === id);
-  return match ? (
+  const live = useLiveMatch(id ?? null);
+  return live.match ? (
     <div className="container detail">
       <h1>Match centre</h1>
-      <MatchCentre match={match} />
+      <MatchCentre
+        match={live.match}
+        connection={live.connection}
+        scorecardSyncing={live.scorecardSyncing}
+        transitioning={live.transitioning}
+        error={live.error}
+        retry={live.retry}
+      />
+    </div>
+  ) : live.loading ? (
+    <div className="container detail">
+      <LoadingState label="Loading match centre" />
     </div>
   ) : (
     <PageFrame
       eyebrow="Match centre"
       title="Match unavailable"
-      description="This fixture is outside the preview collection."
+      description={live.error ?? "No match was selected."}
     >
+      {live.error && (
+        <button className="button button-secondary" onClick={live.retry}>
+          Try again
+        </button>
+      )}
       <Link to="/matches">Browse matches</Link>
     </PageFrame>
   );

@@ -2,7 +2,7 @@
 
 **Every Ball. Every Fan. Live.**
 
-Krikbuzz Live is an original cricket match centre being built for Accio Full Stack Developer Round 2. The backend now includes a persistent, continuously cycling T20 demo match, alongside PostgreSQL-backed authentication. The existing frontend scores and fixtures remain clearly labeled illustrative previews until Phase 5 integration.
+Krikbuzz Live is an original cricket match centre being built for Accio Full Stack Developer Round 2. The approved match-first interface now shows the persistent, continuously cycling T20 demo match from PostgreSQL and updates through the public WebSocket stream. Authentication remains PostgreSQL-backed.
 
 ## Stack
 
@@ -66,13 +66,13 @@ npm run format:check
 npm run db:seed:demo
 ```
 
-`npm run start` serves the production API, WebSocket stream and built SPA from one origin on `PORT`. The web development server proxies `/api` and `/ws`. Run the load command with the application already running at normal cadence; the reconnect command starts and restarts its own temporary API on port 4104. Stop other API schedulers before the reconnect command because Phase 4 has no distributed leader election.
+`npm run start` builds and runs `apps/api/src/production.ts`, which selects production mode before the API imports its configuration. It serves the API, WebSocket stream and built SPA from one origin on `PORT`, even when a local `.env` contains `NODE_ENV=development`. The web development server proxies `/api` and `/ws`. Run the load command with the application already running at normal cadence; the reconnect command starts and restarts its own temporary API on port 4104. Stop other API schedulers before the reconnect command because Phase 4 has no distributed leader election.
 
 ## Feature status
 
-Implemented: responsive match desk, theme toggle, illustrative score previews, API connectivity indicator, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, and public read-only WebSocket streaming with ordered replay.
+Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, and public read-only WebSocket streaming with ordered replay. The match card, main score, rates, player tables and factual recent-ball feed use real backend data.
 
-Planned: live frontend scorecards, predictions, leaderboard, chat, AI, analytics, PWA and deployment. The frontend preview does not consume simulated scores yet. A reusable browser transport and React hook are prepared for Phase 5 but are not mounted into the current scoreboard.
+Planned: predictions, leaderboard, chat, AI, analytics, PWA and deployment. Their routes and panels remain clearly labeled previews.
 
 ### Cricket simulation and APIs
 
@@ -86,11 +86,11 @@ At a 2-second interval, one match can generate up to about 43,200 ball records p
 
 ### Realtime match stream
 
-Connect an ordinary WebSocket client to `ws://localhost:4000/ws?matchId=demo&since=100` (or the Vite proxy on port 5173). `since` defaults to `0`, meaning replay from the beginning. The server sends persisted `type: "ball"` events with strictly increasing `seq`, then a `type: "ready"` control message after initial replay. Subsequent balls arrive live. `ready` has `{ type, matchId, seq }`; ball messages use the same canonical object as REST history. A client reconnects with the last **processed** ball sequence. Unknown match returns HTTP 404 during upgrade; invalid cursor returns 400 and a cursor ahead of the stored match returns 409. A browser Origin must match `CORS_ORIGIN`; ordinary clients without Origin are allowed. Inbound application messages close the read-only stream.
+Connect an ordinary WebSocket client to `ws://localhost:4000/ws?matchId=demo&since=100` (or the Vite proxy on port 5173). `since` defaults to `0`, meaning replay from the beginning. The server sends persisted `type: "ball"` events with strictly increasing `seq`, then a `type: "ready"` control message after initial replay. Subsequent balls arrive live. `ready` has `{ type, matchId, seq }`; ball messages use the same canonical object as REST history. A client reconnects with the last **processed** ball sequence. Unknown match returns HTTP 404 during upgrade; invalid cursor returns 400 and a cursor ahead of the stored match returns 409. A browser Origin must match `CORS_ORIGIN` or the request Host; ordinary clients without Origin are allowed. Inbound application messages close the read-only stream.
 
-The server registers a connection before reading its replay high-water mark, buffers concurrent publications, reads PostgreSQL history in batches of 500 by default, deduplicates by sequence, and recovers a missing sequence from PostgreSQL before sending a later event. Slow clients are closed with retryable code 1013 when buffer limits are reached. A shared ping/pong timer cleans stale sockets. Limits are configurable with the `WS_*` settings in `.env.example`. For production, a reverse proxy must forward `Upgrade` and `Connection` headers, preserve the original browser Origin, and allow an idle timeout longer than the heartbeat interval; HTTPS deployments use `wss://`.
+The server registers a connection before reading its replay high-water mark, buffers concurrent publications, reads PostgreSQL history in batches of 500 by default, deduplicates by sequence, and recovers a missing sequence from PostgreSQL before sending a later event. Slow clients are closed with retryable code 1013 when buffer limits are reached. A shared ping/pong timer cleans stale sockets. Limits are configurable with the `WS_*` settings in `.env.example`. Browser Origins are accepted when explicitly configured or when their host matches the request Host, so the one-origin production app works without a development CORS entry. For production, a reverse proxy must forward `Upgrade`, `Connection` and the original Host, preserve the browser Origin, and allow an idle timeout longer than the heartbeat interval; HTTPS deployments use `wss://`.
 
-To inspect the stream in a browser console without changing the preview UI:
+To inspect the stream in a browser console:
 
 ```js
 const ws = new WebSocket(
@@ -129,10 +129,16 @@ On 2026-12-26, both migrations applied without changing the three existing users
 
 On 2026-12-26, clean `npm ci`, Prisma generation and migration deployment, lint, formatting, strict typecheck, 64 automated tests and production build passed. Direct production and Vite-proxied WebSockets delivered `ready` then canonical balls; health remained exact. The 50-client and restart-reconnect results are above and detailed in the walkthrough. The unchanged production homepage was inspected at desktop and mobile widths. Full and production-only npm audits retain four high Prisma CLI/config findings, with no new `ws` advisory. Remote GitHub Actions for this worktree has not run.
 
+### Phase 5 live frontend
+
+The homepage calls `GET /api/matches`, selects `demo` when present, then fetches `GET /api/matches/demo` and opens `/ws?matchId=demo&since=<snapshot.latestSeq>`. The selected card and main score share one `useLiveMatch` state and one transport. Each ball updates the score immediately; a small coalesced detail request refreshes authoritative batting, bowling, partnership and lifecycle data. The previous score stays visible during ordinary network interruptions and is labeled potentially stale. On a new cycle or innings handoff, the old score is hidden until the new snapshot arrives. The route `/match/:id` supports refresh and shareable links; `/matches` reads the real directory. No fake score updates remain.
+
+On 2026-12-26, a clean `npm ci`, Prisma generation/migration check, lint, formatting, strict typecheck, 78 automated tests and build passed; final quality-gate details are in `PROGRESS.md`. Production health and SPA routing passed. The real browser stream updated the selected card and centre together; the six required viewport widths had no document overflow. An isolated accelerated browser run verified cycle rollover and new innings, then replayed missed balls to sequence 2648 after a server restart without a page refresh. The last score remained visible with a stale indication on disconnect. The brief completed-result moment was not captured live in the browser; its rendering is covered by a component test. Vite-proxied API and stream were connected. The rerun 50-client load check observed 1,000/1,000 deliveries with zero missing, duplicates or order errors and maximum 55 ms local receipt latency; the restart replay check passed with 15 replayed events. The Prisma advisory chain remains open. See [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md).
+
 ## Planned deployment
 
 Build the shared package, API and web app, then run the API server as the single public origin. Express serves built static assets and `/api` while the same listener upgrades `/ws`. A later deployment can attach managed PostgreSQL and Redis without exposing separate browser origins. Reverse proxies must forward WebSocket upgrades; cross-instance Redis fanout and scheduler leadership are not implemented yet.
 
 ## Competition and AI use
 
-This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), and [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md).
+This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), and [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md).

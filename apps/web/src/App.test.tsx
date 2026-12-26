@@ -3,14 +3,16 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { demo } from "./lib/fixtures";
+import { match } from "./test/matchFixture";
 import { App } from "./App";
 import { FixtureList, MatchCard } from "./components/cricket/MatchCard";
 import { ErrorState, LoadingState } from "./components/ui";
+import { MatchCentre } from "./pages/Home";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   localStorage.clear();
   sessionStorage.clear();
   window.history.replaceState({}, "", "/");
@@ -19,11 +21,28 @@ afterEach(() => {
 describe("web foundation", () => {
   it("renders the homepage and primary navigation", async () => {
     vi.stubGlobal(
+      "WebSocket",
+      class {
+        close() {}
+      },
+    );
+    vi.stubGlobal(
       "fetch",
       vi
         .fn()
-        .mockResolvedValue(
-          new Response(JSON.stringify({ status: "ok" }), { status: 200 }),
+        .mockImplementation((path: string) =>
+          Promise.resolve(
+            new Response(
+              JSON.stringify(
+                path === "/api/health"
+                  ? { status: "ok" }
+                  : path === "/api/matches"
+                    ? { matches: [match] }
+                    : { match },
+              ),
+              { status: 200 },
+            ),
+          ),
         ),
     );
     render(<App />);
@@ -34,6 +53,7 @@ describe("web foundation", () => {
       screen.getByRole("navigation", { name: "Main navigation" }),
     ).toHaveTextContent("Live Scores");
     expect(await screen.findByText("API connected")).toBeInTheDocument();
+    expect(await screen.findAllByText("Mumbai Mariners")).not.toHaveLength(0);
   });
 
   it("toggles the theme", async () => {
@@ -49,32 +69,70 @@ describe("web foundation", () => {
     expect(document.documentElement.dataset.theme).toBe("dark");
   });
 
-  it("renders illustrative match information", () => {
+  it("renders real match contract data in a card", () => {
     render(
       <MemoryRouter>
-        <MatchCard match={demo} />
+        <MatchCard match={match} />
       </MemoryRouter>,
     );
     expect(screen.getByText("Mumbai Mariners")).toBeInTheDocument();
-    expect(screen.getByText("184/6")).toBeInTheDocument();
-    expect(screen.getByText("Live preview")).toBeInTheDocument();
+    expect(screen.getByText("0/0")).toBeInTheDocument();
+    expect(screen.getByText("Live")).toBeInTheDocument();
   });
 
-  it("filters fixtures by status and opens the demo scorecard", async () => {
-    const user = userEvent.setup();
+  it("lists only backend-provided matches and opens the demo scorecard", () => {
     render(
       <MemoryRouter>
-        <FixtureList />
+        <FixtureList matches={[match]} />
       </MemoryRouter>,
     );
-    await user.click(screen.getByRole("button", { name: "Completed" }));
-    expect(screen.getByText("Delhi Falcons")).toBeInTheDocument();
-    expect(screen.queryByText("Chennai Comets")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "Live" }));
+    expect(screen.getByText("Live matches (1)")).toBeInTheDocument();
+    expect(screen.getByText("Chennai Comets")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Scorecard" })).toHaveAttribute(
       "href",
       "/match/demo?view=scorecard",
     );
+  });
+
+  it("keeps the score table visible while fresh player figures are being fetched", () => {
+    render(
+      <MemoryRouter>
+        <MatchCentre
+          match={match}
+          connection="connected"
+          scorecardSyncing
+          transitioning={false}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Updating player figures…")).toBeInTheDocument();
+    expect(
+      screen.getByRole("table", { name: "Batting · innings 1" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the backend result when a cycle completes", () => {
+    const completed = {
+      ...match,
+      status: "completed" as const,
+      result: "Mumbai Mariners won by 8 runs",
+    };
+    render(
+      <MemoryRouter>
+        <MatchCard match={completed} />
+        <MatchCentre
+          match={completed}
+          connection="connected"
+          scorecardSyncing={false}
+          transitioning={false}
+        />
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("Completed")).toBeInTheDocument();
+    expect(screen.getByText("Match complete")).toBeInTheDocument();
+    expect(
+      screen.getByRole("region", { name: "Match centre" }),
+    ).toHaveTextContent("Mumbai Mariners won by 8 runs");
   });
 
   it("shows API unavailable and offers retry", async () => {

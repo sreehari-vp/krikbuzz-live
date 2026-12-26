@@ -156,6 +156,13 @@ describe("ordinary WebSocket match subscriptions", () => {
     expect(h.realtime.metrics.byMatch.demo).toBe(1);
   });
 
+  it("accepts the production page origin on the same host without a development CORS entry", async () => {
+    const h = await harness();
+    const c = client(`${h.url}/ws?matchId=demo`, h.url.replace("ws:", "http:"));
+    await until(() => c.messages.some((message) => message.type === "ready"));
+    expect(h.realtime.metrics.active).toBe(1);
+  });
+
   it("rejects bad paths, missing/unknown matches, bad or future cursors and bad origins", async () => {
     const h = await harness();
     expect(await rejected(`${h.url}/bad?matchId=demo`)).toBe(404);
