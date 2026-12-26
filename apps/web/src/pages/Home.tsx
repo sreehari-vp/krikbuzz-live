@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AskMatchPanel } from "../components/cricket/AskMatchPanel";
 import { ChatPanel } from "../components/cricket/ChatPanel";
+import { CommentaryPanel } from "../components/cricket/CommentaryPanel";
+import { InningsSummaryCard } from "../components/cricket/InningsSummaryCard";
 import {
   FixtureList,
   ScoreDisplay,
@@ -12,16 +15,12 @@ import { EmptyState, ErrorState, LoadingState } from "../components/ui";
 import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
 import { useMatchChat } from "../hooks/useMatchChat";
 import { usePredictions } from "../hooks/usePredictions";
-import {
-  Activity,
-  ListOrdered,
-  MessageCircle,
-  Radio,
-  Waves,
-} from "lucide-react";
+import { Activity, ListOrdered, Waves } from "lucide-react";
 import type {
   ChatEvent,
+  CommentaryEvent,
   InningsDetail,
+  InningsSummaryRecord,
   MatchDetail,
   MatchTeam,
 } from "@krikbuzz/shared";
@@ -149,6 +148,8 @@ export function MatchCentre({
   error,
   retry,
   chat,
+  liveCommentary = [],
+  liveSummary = null,
 }: {
   match: MatchDetail;
   connection: StreamStatus;
@@ -157,6 +158,8 @@ export function MatchCentre({
   error?: string | null;
   retry?: () => void;
   chat?: ReturnType<typeof useMatchChat>;
+  liveCommentary?: CommentaryEvent[];
+  liveSummary?: InningsSummaryRecord | null;
 }) {
   const [query, setQuery] = useSearchParams();
   const [selectedInnings, setSelectedInnings] = useState<{
@@ -352,27 +355,20 @@ export function MatchCentre({
                     <ScoreDisplay score={inning.score} />
                   </div>
                   <ScoreTable innings={inning} />
+                  {inning.complete && (
+                    <InningsSummaryCard
+                      matchId={match.id}
+                      cycle={match.cycle}
+                      innings={inning.number}
+                      liveSummary={liveSummary}
+                    />
+                  )}
                 </div>
               ))}
           </>
         )}
         {tab === "Commentary" && (
-          <>
-            <h3>
-              <Radio /> Ball by ball
-            </h3>
-            {recent.length === 0 ? (
-              <p>No deliveries in this match cycle yet.</p>
-            ) : (
-              <ol className="commentary-list">
-                {[...recent].reverse().map((ball) => (
-                  <li key={ball.seq}>
-                    <b>#{ball.seq}</b> {ballDescription(ball, match)}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </>
+          <CommentaryPanel match={match} liveEvents={liveCommentary} />
         )}
         {tab === "Analytics" && (
           <>
@@ -442,22 +438,7 @@ function FanSidebar({
         latestSettled={latestSettled}
         compact
       />
-      <section className="panel side-card">
-        <h2>
-          <MessageCircle /> Ask the Match
-        </h2>
-        <p>Example questions for the match assistant</p>
-        <ul>
-          {[
-            "Who is the top scorer?",
-            "What is the required run rate?",
-            "How many wickets have fallen?",
-          ].map((question) => (
-            <li key={question}>{question}</li>
-          ))}
-        </ul>
-        <small>AI answers arrive in Phase 8</small>
-      </section>
+      <AskMatchPanel matchId={matchId} match={match} />
       <LeaderboardSidebarCard
         leaderboard={predictions.leaderboard}
         loading={predictions.leaderboardLoading}
@@ -474,11 +455,36 @@ export function Home() {
   const selected =
     directory.matches.find((match) => match.id === DEMO_MATCH_ID) ??
     directory.matches[0];
+  const [liveCommentary, setLiveCommentary] = useState<CommentaryEvent[]>([]);
+  const [liveSummary, setLiveSummary] = useState<InningsSummaryRecord | null>(
+    null,
+  );
   const chatHandlerRef = useRef<(event: ChatEvent) => void>(() => {});
   const onChat = useCallback((event: ChatEvent) => {
     chatHandlerRef.current(event);
   }, []);
-  const live = useLiveMatch(selected?.id ?? null, { onChat });
+  const onCommentary = useCallback((event: CommentaryEvent) => {
+    setLiveCommentary((prev) =>
+      [...prev.filter((item) => item.ballSeq !== event.ballSeq), event].slice(
+        -40,
+      ),
+    );
+  }, []);
+  const onSummary = useCallback(
+    (event: {
+      type: "summary";
+      matchId: string;
+      summary: InningsSummaryRecord;
+    }) => {
+      setLiveSummary(event.summary);
+    },
+    [],
+  );
+  const live = useLiveMatch(selected?.id ?? null, {
+    onChat,
+    onCommentary,
+    onSummary,
+  });
   const chat = useMatchChat(selected?.id ?? null, live.chatReconnectVersion);
   useEffect(() => {
     chatHandlerRef.current = chat.receiveLiveMessage;
@@ -528,6 +534,8 @@ export function Home() {
                 error={live.error}
                 retry={live.retry}
                 chat={chat}
+                liveCommentary={liveCommentary}
+                liveSummary={liveSummary}
               />
             ) : live.error ? (
               <ErrorState message={live.error} retry={live.retry} />

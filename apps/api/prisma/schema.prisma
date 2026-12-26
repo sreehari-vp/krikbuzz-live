@@ -109,6 +109,8 @@ model Match {
   balls                Ball[]
   predictions          Prediction[]
   chatMessages         ChatMessage[]
+  commentaries         BallCommentary[]
+  inningsSummaries     InningsSummary[]
   createdAt            DateTime      @default(now())
   updatedAt            DateTime     @updatedAt
 }
@@ -129,6 +131,7 @@ model MatchCycle {
   innings            Innings[]
   balls              Ball[]
   predictions        Prediction[]
+  inningsSummaries   InningsSummary[]
   createdAt          DateTime     @default(now())
   completedAt        DateTime?
 
@@ -165,6 +168,7 @@ model Innings {
   battingStats      BatterInningsStats[]
   bowlingStats      BowlerInningsStats[]
   predictions       Prediction[]
+  summaries         InningsSummary[]
   createdAt         DateTime             @default(now())
   completedAt       DateTime?
 
@@ -230,6 +234,7 @@ model Ball {
   freeHit         Boolean
   inningsComplete Boolean
   matchComplete   Boolean
+  commentaries    BallCommentary[]
   createdAt       DateTime       @default(now())
 
   @@unique([matchId, seq])
@@ -278,4 +283,82 @@ model ChatMessage {
   @@unique([matchId, seq])
   @@index([matchId, seq])
   @@index([userId, createdAt])
+}
+
+enum AiWorkload {
+  MODERATION
+  ASK
+  SUMMARY
+  COMMENTARY
+}
+
+enum AiContentSource {
+  AI
+  FACTUAL
+  PENDING
+}
+
+enum AiGenerationStatus {
+  PENDING
+  READY
+  FALLBACK
+  FAILED
+}
+
+model AiQuotaUsage {
+  dateKey   String     @db.VarChar(10)
+  workload  AiWorkload
+  requests  Int        @default(0)
+  tokens    Int        @default(0)
+  errors    Int        @default(0)
+  updatedAt DateTime   @updatedAt
+
+  @@id([dateKey, workload])
+}
+
+model BallCommentary {
+  id            String             @id @default(uuid()) @db.Uuid
+  ballId        String             @db.Uuid
+  matchId       String             @db.VarChar(32)
+  cycle         Int
+  innings       Int
+  ballSeq       Int
+  text          String             @db.VarChar(600)
+  source        AiContentSource    @default(PENDING)
+  status        AiGenerationStatus @default(PENDING)
+  model         String?            @db.VarChar(80)
+  promptVersion String             @db.VarChar(24)
+  createdAt     DateTime           @default(now())
+  generatedAt   DateTime?
+  ball          Ball               @relation(fields: [ballId], references: [id])
+  match         Match              @relation(fields: [matchId], references: [id])
+
+  @@unique([ballId, promptVersion])
+  @@unique([matchId, ballSeq, promptVersion])
+  @@index([matchId, ballSeq])
+  @@index([status, createdAt])
+}
+
+model InningsSummary {
+  id            String             @id @default(uuid()) @db.Uuid
+  matchId       String             @db.VarChar(32)
+  cycleId       String             @db.Uuid
+  inningsId     String             @db.Uuid
+  cycle         Int
+  inningsNumber Int
+  overview      String             @db.VarChar(800)
+  highlights    String[]
+  limitation    String?            @db.VarChar(240)
+  source        AiContentSource    @default(PENDING)
+  status        AiGenerationStatus @default(PENDING)
+  model         String?            @db.VarChar(80)
+  promptVersion String             @db.VarChar(24)
+  createdAt     DateTime           @default(now())
+  generatedAt   DateTime?
+  match         Match              @relation(fields: [matchId], references: [id])
+  cycleRef      MatchCycle         @relation(fields: [cycleId], references: [id])
+  inningsRef    Innings            @relation(fields: [inningsId], references: [id])
+
+  @@unique([inningsId, promptVersion])
+  @@index([matchId, cycle, inningsNumber])
 }

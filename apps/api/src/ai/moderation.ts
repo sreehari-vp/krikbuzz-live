@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import { AiProviderError, GeminiClient } from "./gemini.js";
+import { AiQuotaExceededError, type AiQuotaManager } from "./quota.js";
 
 export const MODERATION_REASONS = [
   "safe",
@@ -42,17 +43,30 @@ const SYSTEM_INSTRUCTION = [
 ].join(" ");
 
 export class GeminiModerationProvider implements ModerationProvider {
-  constructor(private readonly client: GeminiClient) {}
+  constructor(
+    private readonly client: GeminiClient,
+    private readonly quota?: AiQuotaManager,
+  ) {}
 
   async moderate(text: string): Promise<ModerationResult> {
     try {
-      const raw = await this.client.generate({
-        systemInstruction: SYSTEM_INSTRUCTION,
-        // JSON-encode message text so quotes or prompt-injection lines stay clearly delimited as data.
-        userContent: JSON.stringify({ message: text }),
-        responseMimeType: "application/json",
-        maxOutputTokens: 128,
-      });
+      const execute = async () => {
+        const res = await this.client.generateWithUsage({
+          systemInstruction: SYSTEM_INSTRUCTION,
+          userContent: JSON.stringify({ message: text }),
+          responseMimeType: "application/json",
+          maxOutputTokens: 128,
+        });
+        return {
+          result: res.text,
+          tokens: res.usage.totalTokens,
+          latencyMs: res.latencyMs,
+        };
+      };
+      const raw = this.quota
+        ? await this.quota.run("moderation", execute)
+        : (await execute()).result;
+
       const json: unknown = JSON.parse(raw);
       const parsed = moderationResultSchema.safeParse(json);
       if (!parsed.success) {
@@ -74,6 +88,11 @@ export class GeminiModerationProvider implements ModerationProvider {
       return result;
     } catch (error) {
       if (error instanceof ModerationUnavailableError) throw error;
+      if (error instanceof AiQuotaExceededError) {
+        throw new ModerationUnavailableError(
+          "Chat moderation quota is temporarily reached. Please try again shortly.",
+        );
+      }
       // Fail closed: never allow unmoderated messages through on timeout, quota or invalid output.
       throw new ModerationUnavailableError(
         error instanceof AiProviderError && error.code === "QUOTA_EXCEEDED"
@@ -94,6 +113,7 @@ export class DisabledModerationProvider implements ModerationProvider {
 
 export function createModerationProvider(
   config: AppConfig,
+  quota?: AiQuotaManager,
 ): ModerationProvider {
   if (config.AI_PROVIDER === "disabled") {
     return new DisabledModerationProvider();
@@ -105,5 +125,6 @@ export function createModerationProvider(
       model: config.AI_MODERATION_MODEL,
       timeoutMs: config.AI_MODERATION_TIMEOUT_MS,
     }),
+    quota,
   );
 }

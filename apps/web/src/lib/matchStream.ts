@@ -1,6 +1,8 @@
 import type {
   BallEvent,
   ChatEvent,
+  CommentaryEvent,
+  InningsSummaryEvent,
   LeaderboardUpdatedEvent,
   MatchStreamMessage,
   StreamReadyEvent,
@@ -86,6 +88,28 @@ export function parseStreamMessage(raw: string): MatchStreamMessage | null {
     typeof value.message.createdAt === "string"
   )
     return value as unknown as ChatEvent;
+  if (
+    value.type === "commentary" &&
+    typeof value.matchId === "string" &&
+    Number.isSafeInteger(value.ballSeq) &&
+    Number(value.ballSeq) >= 1 &&
+    isRecord(value.commentary) &&
+    typeof value.commentary.text === "string" &&
+    (value.commentary.source === "ai" ||
+      value.commentary.source === "factual" ||
+      value.commentary.source === "pending")
+  )
+    return value as unknown as CommentaryEvent;
+  if (
+    value.type === "summary" &&
+    typeof value.matchId === "string" &&
+    isRecord(value.summary) &&
+    Number.isSafeInteger(value.summary.cycle) &&
+    Number.isSafeInteger(value.summary.innings) &&
+    typeof value.summary.overview === "string" &&
+    Array.isArray(value.summary.highlights)
+  )
+    return value as unknown as InningsSummaryEvent;
   if (value.type !== "ball" || !isRecord(value.score)) return null;
   const strings = [
     "matchId",
@@ -157,6 +181,8 @@ export class MatchStream {
     private readonly onBall?: (ball: BallEvent) => void,
     private readonly onLeaderboard?: (event: LeaderboardUpdatedEvent) => void,
     private readonly onChat?: (event: ChatEvent) => void,
+    private readonly onCommentary?: (event: CommentaryEvent) => void,
+    private readonly onSummary?: (event: InningsSummaryEvent) => void,
   ) {
     if (
       !/^[A-Za-z0-9_-]{1,32}$/.test(matchId) ||
@@ -255,6 +281,14 @@ export class MatchStream {
       if (parsed.type === "chat") {
         // Chat events use their own durable cursor and never advance ball seq.
         this.onChat?.(parsed);
+        return;
+      }
+      if (parsed.type === "commentary") {
+        this.onCommentary?.(parsed);
+        return;
+      }
+      if (parsed.type === "summary") {
+        this.onSummary?.(parsed);
         return;
       }
       if (parsed.seq <= this.state.latestSeq) return;

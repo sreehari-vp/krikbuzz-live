@@ -1301,3 +1301,175 @@ h1,
     align-items: stretch;
   }
 }
+
+/* Phase 8: AI Match Intelligence */
+.ask-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+.ask-chip {
+  border: 1px solid var(--color-line);
+  background: var(--color-elevated);
+  color: var(--color-ink);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 5px 8px;
+  border-radius: 5px;
+  text-align: left;
+  cursor: pointer;
+}
+.ask-chip:hover:not(:disabled) {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+}
+.ask-chip:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.ask-form {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.ask-form .input {
+  flex: 1;
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font-size: 13px;
+}
+.ask-submit {
+  min-height: 38px;
+  padding: 0 12px;
+}
+.ask-answer {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--color-line);
+  border-radius: 6px;
+  background: var(--color-elevated);
+}
+.ask-answer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.ask-answer p {
+  margin: 0;
+  color: var(--color-ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.ai-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.ai-badge-ai {
+  background: color-mix(in srgb, var(--color-brand) 16%, transparent);
+  color: var(--color-brand);
+}
+.ai-badge-factual {
+  background: var(--color-surface);
+  color: var(--color-muted);
+  border: 1px solid var(--color-line);
+}
+.ai-badge-refusal {
+  background: color-mix(in srgb, #b45309 14%, transparent);
+  color: #b45309;
+}
+:root[data-theme="dark"] .ai-badge-refusal {
+  color: #fbbf24;
+}
+.comm-row {
+  display: grid;
+  gap: 4px;
+}
+.comm-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+.comm-over {
+  font-weight: 700;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.comm-chip {
+  min-width: 24px;
+  height: 22px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--color-elevated);
+  border: 1px solid var(--color-line);
+  font-size: 11px;
+  font-weight: 700;
+}
+.comm-chip.boundary {
+  background: #087554;
+  color: white;
+  border-color: #087554;
+}
+.comm-chip.wicket {
+  background: #ae2638;
+  color: white;
+  border-color: #ae2638;
+}
+.comm-meta {
+  color: var(--color-muted);
+  font-size: 11px;
+  margin-left: auto;
+}
+.comm-row p {
+  margin: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.innings-summary {
+  margin-top: 16px;
+  padding: 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 7px;
+  background: var(--color-elevated);
+}
+.innings-summary-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.innings-summary h4 {
+  margin: 0;
+  font-size: 14px;
+}
+.innings-summary p {
+  margin: 6px 0 8px;
+  font-size: 13px;
+}
+.innings-summary ul {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 13px;
+}
+.innings-summary li {
+  margin-top: 4px;
+}

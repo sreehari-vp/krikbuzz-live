@@ -1,12 +1,19 @@
 import cors from "cors";
 import express, { type ErrorRequestHandler } from "express";
 import helmet from "helmet";
+import { Role } from "@prisma/client";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import pino from "pino";
 import { pinoHttp } from "pino-http";
 import { config, type AppConfig } from "./config/env.js";
-import { authRoutes } from "./routes/auth.js";
+import { aiRoutes } from "./ai/routes.js";
+import {
+  createAiRuntime,
+  type AiRuntime,
+  type AiRuntimeOverrides,
+} from "./ai/runtime.js";
+import { authenticate, authRoutes, requireRole } from "./routes/auth.js";
 import { matchRoutes } from "./cricket/routes.js";
 import { predictionRoutes } from "./predictions/routes.js";
 import { chatRoutes, type ChatRouteDependencies } from "./chat/routes.js";
@@ -18,6 +25,8 @@ const logger = pino({
 
 export interface AppDependencies {
   chat?: ChatRouteDependencies;
+  ai?: AiRuntimeOverrides;
+  aiRuntime?: AiRuntime;
 }
 
 export function createApp(
@@ -40,11 +49,35 @@ export function createApp(
     }),
   );
 
+  const aiRuntime =
+    dependencies.aiRuntime ?? createAiRuntime(appConfig, dependencies.ai);
+
   app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
+  if (appConfig.JWT_SECRET) {
+    app.get(
+      "/api/ai/metrics",
+      authenticate(appConfig.JWT_SECRET),
+      requireRole(Role.ADMIN),
+      async (_req, res, next) => {
+        try {
+          res.json(await aiRuntime.quota.getMetrics());
+        } catch (cause) {
+          next(cause);
+        }
+      },
+    );
+  }
   app.use("/api/auth", authRoutes(appConfig));
   app.use("/api/matches", matchRoutes(appConfig));
   app.use("/api/matches", predictionRoutes(appConfig));
-  app.use("/api/matches", chatRoutes(appConfig, dependencies.chat));
+  app.use(
+    "/api/matches",
+    chatRoutes(appConfig, {
+      moderation: aiRuntime.moderation,
+      ...dependencies.chat,
+    }),
+  );
+  app.use("/api/matches", aiRoutes(appConfig, aiRuntime));
 
   app.use("/api", (_req, res) =>
     res

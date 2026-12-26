@@ -8,8 +8,8 @@
 | 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                  |
 | 5     | Live match frontend         | Complete (committed as `4d4556d`)                       |
 | 6     | Predictions and leaderboard | Complete (committed as `e359351`)                       |
-| 7     | Fan chat                    | Complete locally (live Gemini verified; Chrome pending) |
-| 8     | AI match intelligence       | Not started                                             |
+| 7     | Fan chat                    | Complete (committed as `cf77a22`)                       |
+| 8     | AI match intelligence       | Complete locally (live Gemini verified; Chrome pending) |
 | 9     | Analytics and UI polish     | Not started                                             |
 | 10    | Bonus features and scaling  | Not started                                             |
 | 11    | Testing and security audit  | Not started                                             |
@@ -138,4 +138,16 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - WebSocket benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 1571–1590), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **64 ms**, max cadence **2,090 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
 - Dependency audits: full and `--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings; no new advisories were added.
 - **Live free-tier Gemini verification (2026-12-26):** Confirmed `gemini-3.5-flash-lite` is available on the free tier (`HTTP 200` in `753 ms`, `.env` ignored by Git, `0` secret matches in web bundle). Live end-to-end checks on `demo` verified Tamil-English acceptance (`201`, `seq 4`), abusive/threat rejection (`422`, `0` rows in DB/WS/history), negative cricket criticism acceptance (`201`, `498 ms`, `seq 5`), live WS broadcast and `since` reconnect recovery (`[4, 5, 6, 7]`), and clean fail-closed `503` on a transient cold-call error (`SAFE_EN`, `3,917 ms`). Added global free-tier `AI_MODERATION_RPM` (default `15`) guard returning `503` + `Retry-After` before calling Gemini and raised `maxOutputTokens` to `128`. Synthetic user/messages cleaned up.
-- **Unverified / remaining:** Automated Chrome browser inspection remains blocked (`DevToolsActivePort` missing). Next: developer review, restart the local server to pick up the rebuilt `AI_MODERATION_RPM` guard, and explicit Git checkpoint approval before commit/push.
+- **Unverified / remaining:** Automated Chrome browser inspection remains blocked (`DevToolsActivePort` missing). Phase 7 was subsequently committed as `cf77a22`.
+
+## Phase 8 AI match intelligence · 2026-12-26
+
+- Added additive migration `20261226141000_ai_match_intelligence` (`AiQuotaUsage`, `BallCommentary`, `InningsSummary`, enums, FKs, unique indexes, and `CHECK` constraints) and applied it to both `krikbuzz_live` and `krikbuzz_test`.
+- Extended `GeminiClient` with token usage capture, built `AiQuotaManager` with persistent PostgreSQL Pacific-time daily counters (`PostgresDailyQuotaStore`), priority reservation (`moderation > ask > summary > commentary`, 85% reservation threshold), cooldown on `429`, concurrency cap, and admin-only `GET /api/ai/metrics`.
+- Implemented `buildGroundedMatchContext` (`RepeatableRead` snapshot reusing cricket engine math), `AskMatchService` (`POST /api/matches/:id/ask`, Zod fact-ID verification, secret-leak guard, prompt-injection pre-block, cache + in-flight deduplication, explicit factual/refusal fallbacks), async batched `CommentaryWorker` (`GET /api/matches/:id/commentary` + non-ball `type: "commentary"` WS event), and idempotent `InningsSummaryService` (`GET /api/matches/:id/innings/:innings/summary` + non-ball `type: "summary"` WS event).
+- Wired `AskMatchPanel` (adaptive suggestions by innings), `CommentaryPanel` (live AI upgrade in-place, deduped by `ballSeq`), and `InningsSummaryCard` into `Home.tsx` and `Pages.tsx` sharing the single `useLiveMatch` WebSocket connection.
+- Quality gates passed: `npm run format:check`, `npm run lint` (`0` errors, `0` warnings), `npm run typecheck`, `npm run test` (**114 passed across 20 files**), and `npm run build`.
+- Live free-tier Gemini verification (`gemini-3.5-flash-lite`, **4 real API calls, 2,705 tokens, `$0.00`**): `ASK_GROUNDED` (`200`, `1,256 ms`, `source: "ai"`, `referencedFactIds: ["score","top_scorer"]`), `ASK_UNAVAILABLE` (`200`, `2,537 ms`, `source: "refusal"`), `ASK_INJECTION` (`200`, `28 ms`, `0` Gemini calls), batched 2-ball AI commentary (`seq 1925`, `1926`, zero invented details), completed-innings AI summary (`193/3`, 3 exact highlights), and persistent `AiQuotaUsage` across processes. Frontend bundle secret check returned `0` matches.
+- WebSocket benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 1925–1944), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **43 ms**, max cadence **2,072 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
+- Dependency audits: full/`--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings; no new advisories were added.
+- **Unverified / limits:** Continuous 24/7 per-ball AI commentary cannot be sustained on free-tier Gemini quotas (graceful factual fallback is labelled explicitly). Automated Chrome browser verification remains blocked (`DevToolsActivePort` missing). Next: developer review and explicit Git checkpoint approval.

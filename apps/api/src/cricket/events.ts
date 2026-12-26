@@ -1,6 +1,8 @@
 import type {
   BallEvent,
   ChatEvent,
+  CommentaryEvent,
+  InningsSummaryEvent,
   LeaderboardUpdatedEvent,
 } from "@krikbuzz/shared";
 
@@ -9,9 +11,13 @@ type LeaderboardListener = (
   event: LeaderboardUpdatedEvent,
 ) => void | Promise<void>;
 type ChatListener = (event: ChatEvent) => void | Promise<void>;
+type CommentaryListener = (event: CommentaryEvent) => void | Promise<void>;
+type SummaryListener = (event: InningsSummaryEvent) => void | Promise<void>;
 const listeners = new Set<BallListener>();
 const leaderboardListeners = new Set<LeaderboardListener>();
 const chatListeners = new Set<ChatListener>();
+const commentaryListeners = new Set<CommentaryListener>();
+const summaryListeners = new Set<SummaryListener>();
 
 export function subscribeToBalls(listener: BallListener): () => void {
   listeners.add(listener);
@@ -64,6 +70,44 @@ export function publishChatMessage(event: ChatEvent): void {
         .then(() => listener(event))
         .catch(() => {
           process.stderr.write("Chat event subscriber failed.\n");
+        });
+    });
+  }
+}
+
+export function subscribeToCommentaryUpdates(
+  listener: CommentaryListener,
+): () => void {
+  commentaryListeners.add(listener);
+  return () => commentaryListeners.delete(listener);
+}
+
+export function publishCommentaryUpdated(event: CommentaryEvent): void {
+  for (const listener of commentaryListeners) {
+    queueMicrotask(() => {
+      Promise.resolve()
+        .then(() => listener(event))
+        .catch(() => {
+          process.stderr.write("Commentary event subscriber failed.\n");
+        });
+    });
+  }
+}
+
+export function subscribeToSummaryUpdates(
+  listener: SummaryListener,
+): () => void {
+  summaryListeners.add(listener);
+  return () => summaryListeners.delete(listener);
+}
+
+export function publishInningsSummary(event: InningsSummaryEvent): void {
+  for (const listener of summaryListeners) {
+    queueMicrotask(() => {
+      Promise.resolve()
+        .then(() => listener(event))
+        .catch(() => {
+          process.stderr.write("Summary event subscriber failed.\n");
         });
     });
   }

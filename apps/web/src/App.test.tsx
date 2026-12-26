@@ -68,7 +68,15 @@ describe("web foundation", () => {
                             nextBefore: null,
                             latestSeq: 0,
                           }
-                        : { match },
+                        : path.includes("/commentary")
+                          ? {
+                              matchId: match.id,
+                              entries: [],
+                              hasMore: false,
+                              nextBefore: null,
+                              latestBallSeq: 0,
+                            }
+                          : { match },
             ),
             { status: 200 },
           ),

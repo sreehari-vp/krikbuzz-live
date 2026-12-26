@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   BallEvent,
   ChatEvent,
+  CommentaryEvent,
+  InningsSummaryEvent,
   MatchDetail,
   MatchSummary,
 } from "@krikbuzz/shared";
@@ -111,7 +113,11 @@ export function useMatchDirectory() {
 
 export function useLiveMatch(
   id: string | null,
-  options: { onChat?: (event: ChatEvent) => void } = {},
+  options: {
+    onChat?: (event: ChatEvent) => void;
+    onCommentary?: (event: CommentaryEvent) => void;
+    onSummary?: (event: InningsSummaryEvent) => void;
+  } = {},
 ) {
   const [match, setMatch] = useState<MatchDetail | null>(null);
   const [loading, setLoading] = useState(Boolean(id));
@@ -124,9 +130,13 @@ export function useLiveMatch(
   const [attempt, setAttempt] = useState(0);
   const current = useRef<MatchDetail | null>(null);
   const onChatRef = useRef(options.onChat);
+  const onCommentaryRef = useRef(options.onCommentary);
+  const onSummaryRef = useRef(options.onSummary);
   useEffect(() => {
     onChatRef.current = options.onChat;
-  }, [options.onChat]);
+    onCommentaryRef.current = options.onCommentary;
+    onSummaryRef.current = options.onSummary;
+  }, [options.onChat, options.onCommentary, options.onSummary]);
   const retry = useCallback(() => {
     setLoadedId(null);
     setMatch(null);
@@ -234,6 +244,14 @@ export function useLiveMatch(
           (event) => {
             if (!active) return;
             onChatRef.current?.(event);
+          },
+          (event) => {
+            if (!active) return;
+            onCommentaryRef.current?.(event);
+          },
+          (event) => {
+            if (!active) return;
+            onSummaryRef.current?.(event);
           },
         );
         stream.start();

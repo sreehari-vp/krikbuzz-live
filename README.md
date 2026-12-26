@@ -70,9 +70,9 @@ npm run db:seed:demo
 
 ## Feature status
 
-Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, and realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation integration.
+Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation, and AI match intelligence (grounded Ask the Match, batched async ball-by-ball commentary with factual fallback, completed innings summaries, and persistent shared free-tier quota management).
 
-Planned: AI commentary / Ask the Match (Phase 8), analytics (Phase 9), PWA and deployment. Their routes and panels remain clearly labeled previews.
+Planned: analytics (Phase 9), PWA/scaling (Phase 10), final audit/deployment. Their routes and panels remain clearly labeled previews.
 
 ### Cricket simulation and APIs
 
@@ -145,10 +145,14 @@ Fans can predict total runs (including wides and no-balls) for eligible unstarte
 
 Authenticated fans and admins can post messages via `POST /api/matches/:id/chat` with `{ text }` (trimmed `1..500` chars). Rolling per-user rate limiting enforces 5 attempts per 10 seconds (`429` with `Retry-After`) before moderation. Moderation uses a reusable zero-dependency **Google Gemini free-tier** REST client (`gemini-3.5-flash-lite` by default, configurable via `AI_MODERATION_MODEL`, key in `GEMINI_API_KEY` server-side only). Abusive messages return `422` and are never saved or broadcast; missing keys, timeouts, invalid output, or quota exhaustion fail closed with `503`. Approved messages persist with a dedicated `Match.latestChatSeq` cursor and broadcast over existing `/ws` connections as non-ball `type: "chat"` events. `GET /api/matches/:id/chat` serves bounded chronological public history (`limit`, `before`, `since`). See [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md).
 
+### Phase 8 AI match intelligence
+
+Grounded `POST /api/matches/:id/ask` returns `{ answer, source, matchId, cycle, innings, asOfSeq, generatedAt, grounded, cached, referencedFactIds }` using a `RepeatableRead` PostgreSQL context snapshot, deterministic cricket calculations, Zod fact-ID verification, prompt-injection pre-blocking, bounded caching with in-flight deduplication, and explicit `factual`/`refusal` fallbacks when free-tier quota is unavailable. Asynchronous batched `CommentaryWorker` persists `BallCommentary` post-commit without blocking simulation and upgrades immediate `Factual` entries live via non-ball `type: "commentary"` WS events. Completed innings persist idempotent `InningsSummary` records with up to 3 grounded highlights (`GET /api/matches/:id/innings/:innings/summary?cycle=<cycle>`). All AI workloads share `AiQuotaManager` with persistent PostgreSQL daily counters (`AiQuotaUsage`, Pacific Time reset) reserving headroom for `moderation` and `ask`. See [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md).
+
 ## Planned deployment
 
 Build the shared package, API and web app, then run the API server as the single public origin. Express serves built static assets and `/api` while the same listener upgrades `/ws`. A later deployment can attach managed PostgreSQL and Redis without exposing separate browser origins. Reverse proxies must forward WebSocket upgrades; cross-instance Redis fanout and scheduler leadership are not implemented yet.
 
 ## Competition and AI use
 
-This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md), and [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md).
+This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md), [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md), and [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md).

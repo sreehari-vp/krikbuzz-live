@@ -1,15 +1,18 @@
 import { createServer } from "node:http";
 import { config } from "./config/env.js";
 import { createApp } from "./app.js";
+import { createAiRuntime } from "./ai/runtime.js";
 import { db } from "./lib/db.js";
 import { DemoScheduler } from "./cricket/scheduler.js";
 import { RealtimeServer } from "./realtime/server.js";
 
-const server = createServer(createApp());
+const aiRuntime = createAiRuntime(config);
+const server = createServer(createApp(config, { aiRuntime }));
 const realtime = new RealtimeServer(server, config);
 const scheduler = new DemoScheduler({
   intervalMs: config.SIMULATION_INTERVAL_MS,
 });
+let stopAiWorkers: (() => void) | null = null;
 let shuttingDown = false;
 
 async function shutdown(signal: string) {
@@ -18,6 +21,7 @@ async function shutdown(signal: string) {
   process.stdout.write(`Received ${signal}; closing HTTP server.\n`);
   realtime.stopAccepting();
   await scheduler.stop();
+  stopAiWorkers?.();
   await realtime.close();
   const timeout = setTimeout(() => server.closeAllConnections(), 10_000);
   timeout.unref();
@@ -43,8 +47,10 @@ server.listen(config.PORT, () => {
   process.stdout.write(
     `Krikbuzz API listening on http://localhost:${config.PORT}\n`,
   );
-  if (config.NODE_ENV !== "test" && config.SIMULATION_ENABLED === "true")
-    scheduler.start();
+  if (config.NODE_ENV !== "test") {
+    stopAiWorkers = aiRuntime.startBackgroundWorkers();
+    if (config.SIMULATION_ENABLED === "true") scheduler.start();
+  }
 });
 process.on("SIGINT", () => {
   void shutdown("SIGINT").catch(() => {

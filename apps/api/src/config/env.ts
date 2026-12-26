@@ -92,6 +92,40 @@ const envSchema = z.object({
     .max(15_000)
     .default(5_000),
   AI_MODERATION_RPM: z.coerce.number().int().min(1).max(1000).default(15),
+  AI_ASK_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),
+  AI_COMMENTARY_MODEL: z
+    .string()
+    .trim()
+    .min(1)
+    .default("gemini-3.5-flash-lite"),
+  AI_SUMMARY_MODEL: z.string().trim().min(1).default("gemini-3.5-flash-lite"),
+  AI_REQUEST_TIMEOUT_MS: z.coerce
+    .number()
+    .int()
+    .min(500)
+    .max(20_000)
+    .default(8_000),
+  AI_GLOBAL_RPM: z.coerce.number().int().min(1).max(1000).default(14),
+  AI_GLOBAL_RPD: z.coerce.number().int().min(1).max(100_000).default(800),
+  AI_MODERATION_RPD: z.coerce.number().int().min(1).max(100_000).default(300),
+  AI_ASK_RPM: z.coerce.number().int().min(1).max(1000).default(6),
+  AI_ASK_RPD: z.coerce.number().int().min(1).max(100_000).default(250),
+  AI_SUMMARY_RPM: z.coerce.number().int().min(1).max(1000).default(2),
+  AI_SUMMARY_RPD: z.coerce.number().int().min(1).max(100_000).default(80),
+  AI_COMMENTARY_RPM: z.coerce.number().int().min(1).max(1000).default(4),
+  AI_COMMENTARY_RPD: z.coerce.number().int().min(1).max(100_000).default(200),
+  AI_MAX_CONCURRENT: z.coerce.number().int().min(1).max(20).default(2),
+  AI_COOLDOWN_MS: z.coerce.number().int().min(100).max(300_000).default(30_000),
+  AI_COMMENTARY_ENABLED: z.enum(["true", "false"]).default("true"),
+  AI_COMMENTARY_BATCH_SIZE: z.coerce.number().int().min(1).max(10).default(4),
+  AI_COMMENTARY_BATCH_WAIT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(30_000)
+    .default(2_500),
+  AI_COMMENTARY_QUEUE_MAX: z.coerce.number().int().min(1).max(100).default(24),
+  AI_SUMMARY_ENABLED: z.enum(["true", "false"]).default("true"),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

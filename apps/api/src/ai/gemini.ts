@@ -20,6 +20,21 @@ export interface GeminiGenerateOptions {
   userContent: string;
   responseMimeType?: "application/json" | "text/plain";
   maxOutputTokens?: number;
+  modelOverride?: string;
+  timeoutMsOverride?: number;
+}
+
+export interface GeminiUsage {
+  promptTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+export interface GeminiGenerateResult {
+  text: string;
+  model: string;
+  latencyMs: number;
+  usage: GeminiUsage;
 }
 
 const geminiResponseSchema = z.object({
@@ -35,6 +50,13 @@ const geminiResponseSchema = z.object({
           .optional(),
       }),
     )
+    .optional(),
+  usageMetadata: z
+    .object({
+      promptTokenCount: z.number().int().nonnegative().optional(),
+      candidatesTokenCount: z.number().int().nonnegative().optional(),
+      totalTokenCount: z.number().int().nonnegative().optional(),
+    })
     .optional(),
 });
 
@@ -57,7 +79,21 @@ export class GeminiClient {
     this.fetchImpl = config.fetchImpl ?? fetch;
   }
 
+  get defaultModel(): string {
+    return this.config.model;
+  }
+
+  get hasCredentials(): boolean {
+    return Boolean(this.config.apiKey);
+  }
+
   async generate(options: GeminiGenerateOptions): Promise<string> {
+    return (await this.generateWithUsage(options)).text;
+  }
+
+  async generateWithUsage(
+    options: GeminiGenerateOptions,
+  ): Promise<GeminiGenerateResult> {
     if (!this.config.apiKey) {
       throw new AiProviderError(
         "MISSING_CREDENTIALS",
@@ -65,9 +101,12 @@ export class GeminiClient {
       );
     }
 
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(this.config.model)}:generateContent`;
+    const model = options.modelOverride ?? this.config.model;
+    const timeoutMs = options.timeoutMsOverride ?? this.config.timeoutMs;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), this.config.timeoutMs);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    const started = Date.now();
 
     try {
       const response = await this.fetchImpl(endpoint, {
@@ -122,7 +161,17 @@ export class GeminiClient {
           "AI provider returned an empty or invalid response.",
         );
       }
-      return text;
+      const meta = parsed.success ? parsed.data.usageMetadata : undefined;
+      const promptTokens = meta?.promptTokenCount ?? 0;
+      const outputTokens = meta?.candidatesTokenCount ?? 0;
+      const totalTokens = meta?.totalTokenCount ?? promptTokens + outputTokens;
+
+      return {
+        text,
+        model,
+        latencyMs: Date.now() - started,
+        usage: { promptTokens, outputTokens, totalTokens },
+      };
     } catch (error) {
       if (error instanceof AiProviderError) throw error;
       if (error instanceof DOMException && error.name === "AbortError") {

@@ -8,11 +8,22 @@ import {
   PageHeader,
   ResponsiveContainer,
 } from "../components/ui";
-import { useCallback, useEffect, useRef, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { AuthForm } from "../features/auth/AuthForm";
 import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
 import { useMatchChat } from "../hooks/useMatchChat";
-import { DEMO_MATCH_ID, type ChatEvent } from "@krikbuzz/shared";
+import {
+  DEMO_MATCH_ID,
+  type ChatEvent,
+  type CommentaryEvent,
+  type InningsSummaryRecord,
+} from "@krikbuzz/shared";
 
 export function MatchesPage() {
   const directory = useMatchDirectory();
@@ -52,11 +63,32 @@ export function MatchesPage() {
 }
 export function MatchPage() {
   const { id } = useParams();
+  const [liveCommentary, setLiveCommentary] = useState<CommentaryEvent[]>([]);
+  const [liveSummary, setLiveSummary] = useState<InningsSummaryRecord | null>(
+    null,
+  );
   const chatHandlerRef = useRef<(event: ChatEvent) => void>(() => {});
   const onChat = useCallback((event: ChatEvent) => {
     chatHandlerRef.current(event);
   }, []);
-  const live = useLiveMatch(id ?? null, { onChat });
+  const onCommentary = useCallback((event: CommentaryEvent) => {
+    setLiveCommentary((prev) =>
+      [...prev.filter((item) => item.ballSeq !== event.ballSeq), event].slice(
+        -40,
+      ),
+    );
+  }, []);
+  const onSummary = useCallback(
+    (event: {
+      type: "summary";
+      matchId: string;
+      summary: InningsSummaryRecord;
+    }) => {
+      setLiveSummary(event.summary);
+    },
+    [],
+  );
+  const live = useLiveMatch(id ?? null, { onChat, onCommentary, onSummary });
   const chat = useMatchChat(id ?? null, live.chatReconnectVersion);
   useEffect(() => {
     chatHandlerRef.current = chat.receiveLiveMessage;
@@ -72,6 +104,8 @@ export function MatchPage() {
         error={live.error}
         retry={live.retry}
         chat={chat}
+        liveCommentary={liveCommentary}
+        liveSummary={liveSummary}
       />
     </div>
   ) : live.loading ? (

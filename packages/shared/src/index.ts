@@ -103,8 +103,90 @@ export interface ChatEvent {
   matchId: string;
   message: ChatMessageRecord;
 }
+export type AiContentSource = "ai" | "factual" | "pending";
+export type AskMatchSource = "ai" | "factual" | "refusal";
+
+export const ASK_MAX_LENGTH = 400;
+
+export interface AskMatchRequest {
+  question: string;
+}
+export interface AskMatchResponse {
+  answer: string;
+  source: AskMatchSource;
+  matchId: string;
+  cycle: number;
+  innings: number;
+  asOfSeq: number;
+  generatedAt: string;
+  grounded: boolean;
+  cached: boolean;
+  referencedFactIds?: string[];
+}
+
+export interface BallCommentaryRecord {
+  id: string;
+  matchId: string;
+  cycle: number;
+  innings: number;
+  ballSeq: number;
+  over: number;
+  ball: number;
+  runs: number;
+  wicket: boolean;
+  extraType: CricketExtraType;
+  text: string;
+  source: AiContentSource;
+  model: string | null;
+  generatedAt: string | null;
+}
+export interface CommentaryHistoryResponse {
+  matchId: string;
+  entries: BallCommentaryRecord[];
+  hasMore: boolean;
+  nextBefore: number | null;
+  latestBallSeq: number;
+}
+/** Non-ball WS event carrying persisted commentary updates; never advances ball seq. */
+export interface CommentaryEvent {
+  type: "commentary";
+  matchId: string;
+  ballSeq: number;
+  commentary: BallCommentaryRecord;
+}
+
+export interface InningsSummaryRecord {
+  id: string;
+  matchId: string;
+  cycle: number;
+  innings: number;
+  battingTeamName: string;
+  score: ScoreSnapshot;
+  status: "pending" | "ready" | "fallback";
+  source: AiContentSource;
+  overview: string;
+  highlights: string[];
+  limitation: string | null;
+  model: string | null;
+  generatedAt: string | null;
+}
+export interface InningsSummaryResponse {
+  summary: InningsSummaryRecord;
+}
+/** Non-ball WS event announcing a persisted completed-innings summary update. */
+export interface InningsSummaryEvent {
+  type: "summary";
+  matchId: string;
+  summary: InningsSummaryRecord;
+}
+
 export type MatchStreamMessage =
-  BallEvent | StreamReadyEvent | LeaderboardUpdatedEvent | ChatEvent;
+  | BallEvent
+  | StreamReadyEvent
+  | LeaderboardUpdatedEvent
+  | ChatEvent
+  | CommentaryEvent
+  | InningsSummaryEvent;
 
 export const CHAT_MAX_LENGTH = 500;
 export const CHAT_RATE_LIMIT_MAX = 5;
