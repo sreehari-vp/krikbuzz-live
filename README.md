@@ -7,7 +7,7 @@ Krikbuzz Live is an original cricket match centre being built for Accio Full Sta
 ## Stack
 
 - React, TypeScript strict mode, Vite, Tailwind CSS, React Router, Lucide, Framer Motion-ready frontend
-- Node.js 22 LTS, TypeScript strict mode, Express 5, Zod, Pino, Helmet
+- Node.js 22 LTS, TypeScript strict mode, Express 5, Zod, Pino, Helmet, ws
 - npm workspaces, PostgreSQL, Prisma 6, Redis, Docker Compose, scrypt password hashing, jose JWTs
 - Vitest, Supertest, React Testing Library, ESLint, Prettier, GitHub Actions
 
@@ -24,7 +24,7 @@ Copy-Item .env.example .env # PowerShell; use cp .env.example .env on macOS/Linu
 npm run dev
 ```
 
-The web app runs at http://localhost:5173 and the API at http://localhost:4000. The Vite development server proxies `/api` to the API. The API health endpoint is `GET /api/health` and responds with exactly `{ "status": "ok" }`. PostgreSQL is required for match simulation and authentication; `JWT_SECRET` of at least 32 characters is required for authentication. Health remains independent of database connectivity.
+The web app runs at http://127.0.0.1:5173 and the API at http://localhost:4000. The Vite development server proxies `/api` and WebSocket `/ws` to the API. Allow both local browser origins in `CORS_ORIGIN` as shown in `.env.example`. The API health endpoint is `GET /api/health` and responds with exactly `{ "status": "ok" }`. PostgreSQL is required for match simulation, replay and authentication; `JWT_SECRET` of at least 32 characters is required for authentication. Health remains independent of database connectivity.
 
 ## Environment
 
@@ -44,6 +44,8 @@ Named volumes retain PostgreSQL and Redis data. The User and cricket migrations 
 npm run db:generate
 npm run db:migrate:deploy
 npm run db:seed:demo
+npm run test:ws:load
+npm run test:ws:reconnect
 ```
 
 `db:seed:demo` is idempotent and also runs automatically during normal API startup. It creates two fictional teams, 22 players and the stable `demo` match without resetting progress or touching users. Use `npm run db:migrate:dev -- --name <new_migration_name>` only when developing a new schema change; deployments run `npm run db:migrate:deploy` with `DATABASE_URL` supplied by the environment. Never reset an existing database. To seed local accounts, fill all four `SEED_*` email/password values in `.env` and run the separate `npm run db:seed`. That seed is disabled in production. A production admin is created deliberately by an authorized database operator changing a registered user's role to `ADMIN` after verifying identity; public signup always creates `FAN`.
@@ -64,13 +66,13 @@ npm run format:check
 npm run db:seed:demo
 ```
 
-`npm run start` serves the production API and built SPA from one origin on `PORT`. The web development server uses `/api` proxying. Future WebSocket traffic is reserved for same-origin `/ws?matchId=<id>&since=<seq>`.
+`npm run start` serves the production API, WebSocket stream and built SPA from one origin on `PORT`. The web development server proxies `/api` and `/ws`. Run the load command with the application already running at normal cadence; the reconnect command starts and restarts its own temporary API on port 4104. Stop other API schedulers before the reconnect command because Phase 4 has no distributed leader election.
 
 ## Feature status
 
-Implemented: responsive match desk, theme toggle, illustrative score previews, API connectivity indicator, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, and admin-only one-delivery control.
+Implemented: responsive match desk, theme toggle, illustrative score previews, API connectivity indicator, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, and public read-only WebSocket streaming with ordered replay.
 
-Planned: WebSockets, live frontend scorecards, predictions, leaderboard, chat, AI, analytics, PWA and deployment. The frontend preview does not consume simulated scores yet.
+Planned: live frontend scorecards, predictions, leaderboard, chat, AI, analytics, PWA and deployment. The frontend preview does not consume simulated scores yet. A reusable browser transport and React hook are prepared for Phase 5 but are not mounted into the current scoreboard.
 
 ### Cricket simulation and APIs
 
@@ -80,7 +82,26 @@ The automatic demo loop defaults to one delivery every 2,000 ms after the previo
 
 Supported outcomes are 0, 1, 2, 3, 4 and 6 batter runs; one-run wides and no-balls; bowled, caught, LBW and striker run-out with no completed runs; free-hit restrictions; strike rotation; 20-over innings; and a four-over bowler limit. Byes, leg-byes, complex run-outs, super overs and scientifically calibrated probabilities are not implemented. API rates are calculated from legal balls and return `null` when undefined. The simulator uses weighted skill, innings-phase and chase-pressure adjustments; it is illustrative, not a prediction of real cricket.
 
-At a 2-second interval, one match can generate up to about 43,200 ball records per day before database time and outages. History is retained; no automatic deletion runs. The current unbounded `since` response may become large, so Phase 4 replay should read it in explicit chunks without silently dropping events. PostgreSQL advisory locks and a unique `(matchId, seq)` index protect each delivery transaction; the scheduler is coordinated only within one API process. Multiple API replicas need scheduler leader election in Phase 10.
+At a 2-second interval, one match can generate up to about 43,200 ball records per day before database time and outages. History is retained; no automatic deletion runs. WebSocket replay uses bounded indexed batches; the backward-compatible REST `since` response remains unbounded and can become large. PostgreSQL advisory locks and a unique `(matchId, seq)` index protect each delivery transaction; the scheduler is coordinated only within one API process. Multiple API replicas need scheduler leader election in Phase 10.
+
+### Realtime match stream
+
+Connect an ordinary WebSocket client to `ws://localhost:4000/ws?matchId=demo&since=100` (or the Vite proxy on port 5173). `since` defaults to `0`, meaning replay from the beginning. The server sends persisted `type: "ball"` events with strictly increasing `seq`, then a `type: "ready"` control message after initial replay. Subsequent balls arrive live. `ready` has `{ type, matchId, seq }`; ball messages use the same canonical object as REST history. A client reconnects with the last **processed** ball sequence. Unknown match returns HTTP 404 during upgrade; invalid cursor returns 400 and a cursor ahead of the stored match returns 409. A browser Origin must match `CORS_ORIGIN`; ordinary clients without Origin are allowed. Inbound application messages close the read-only stream.
+
+The server registers a connection before reading its replay high-water mark, buffers concurrent publications, reads PostgreSQL history in batches of 500 by default, deduplicates by sequence, and recovers a missing sequence from PostgreSQL before sending a later event. Slow clients are closed with retryable code 1013 when buffer limits are reached. A shared ping/pong timer cleans stale sockets. Limits are configurable with the `WS_*` settings in `.env.example`. For production, a reverse proxy must forward `Upgrade` and `Connection` headers, preserve the original browser Origin, and allow an idle timeout longer than the heartbeat interval; HTTPS deployments use `wss://`.
+
+To inspect the stream in a browser console without changing the preview UI:
+
+```js
+const ws = new WebSocket(
+  `${location.protocol === "https:" ? "wss:" : "ws:"}//${location.host}/ws?matchId=demo&since=0`,
+);
+ws.onopen = () => console.log("connected", "demo");
+ws.onmessage = (message) => console.log(JSON.parse(message.data));
+ws.onclose = (event) => console.log("disconnected", event.code);
+```
+
+`npm run test:ws:load` connects 50 real clients and checks 20 common normal-speed deliveries, per-client receipt latency, order and cadence. On 2026-12-26 it observed 1,000/1,000 deliveries, zero missing/duplicates/out-of-order, maximum latency 19 ms and maximum sampled cadence 2,067 ms. Timestamps are captured from each persisted ball's `createdAt` on the same machine as the clients; the measurement includes the remaining transaction, publication and network receipt. `npm run test:ws:reconnect` staggered three clients, verified replay against REST, restarted the API and verified further replay/live handoff: 15 replayed events, zero missing/duplicates/out-of-order. These are local samples, not a global latency guarantee. See [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md).
 
 ### Auth and security
 
@@ -104,10 +125,14 @@ On 2026-12-25, a clean `npm ci`, lint, Prettier check, typecheck, 21 tests again
 
 On 2026-12-26, both migrations applied without changing the three existing users, and repeat demo seeding did not reset progress. The 47-test suite passed locally. Nine consecutive normal-speed persisted gaps measured 2,045–2,089 ms (mean 2,068 ms). An API restart resumed at sequence 18 after 17; an accelerated completed match advanced from cycle 1 to cycle 2 while all earlier balls remained. A subsequent restart continued producing cycle 2 balls. Running HTTP checks returned 401 for anonymous, 403 for fan and 200 for admin simulation requests. Final clean-install, quality-gate, production-start and audit results are recorded in `PROGRESS.md`; remote CI remains unverified until GitHub Actions runs.
 
+### Phase 4 local verification status
+
+On 2026-12-26, clean `npm ci`, Prisma generation and migration deployment, lint, formatting, strict typecheck, 64 automated tests and production build passed. Direct production and Vite-proxied WebSockets delivered `ready` then canonical balls; health remained exact. The 50-client and restart-reconnect results are above and detailed in the walkthrough. The unchanged production homepage was inspected at desktop and mobile widths. Full and production-only npm audits retain four high Prisma CLI/config findings, with no new `ws` advisory. Remote GitHub Actions for this worktree has not run.
+
 ## Planned deployment
 
-Build the shared package, API and web app, then run the API server as the single public origin. Express serves built static assets while keeping `/api` routes intact; a later deployment can attach managed PostgreSQL and Redis without exposing separate browser origins.
+Build the shared package, API and web app, then run the API server as the single public origin. Express serves built static assets and `/api` while the same listener upgrades `/ws`. A later deployment can attach managed PostgreSQL and Redis without exposing separate browser origins. Reverse proxies must forward WebSocket upgrades; cross-instance Redis fanout and scheduler leadership are not implemented yet.
 
 ## Competition and AI use
 
-This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), and [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md).
+This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), and [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md).

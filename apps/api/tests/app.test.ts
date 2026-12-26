@@ -37,7 +37,7 @@ describe("API foundation", () => {
   it("validates ports and defaults optional configuration", () => {
     expect(parseConfig({ NODE_ENV: "test", PORT: "4100" })).toMatchObject({
       PORT: 4100,
-      CORS_ORIGIN: ["http://localhost:5173"],
+      CORS_ORIGIN: ["http://localhost:5173", "http://127.0.0.1:5173"],
     });
     expect(() => parseConfig({ PORT: "70000" })).toThrow();
   });

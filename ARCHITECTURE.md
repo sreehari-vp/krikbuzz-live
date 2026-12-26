@@ -8,13 +8,15 @@ flowchart LR
   API --> Health[GET /api/health]
   API -->|authentication and cricket transactions| DB[(PostgreSQL via Prisma)]
   Scheduler[Demo scheduler] -->|one delivery per tick| API
-  API -. Phase 4+ .-> Redis[(Redis)]
-  Browser -. reserved future channel .-> WS[/ws WebSocket/]
+  API -. Phase 10 distribution .-> Redis[(Redis)]
+  Browser -->|/ws via Vite proxy or same origin| WS[/ws WebSocket/]
+  WS -->|bounded replay| DB
+  API -->|post-commit ball event| WS
   Shared[Shared TypeScript contracts] -. imported by .-> Browser
   Shared -. imported by .-> API
 ```
 
-The web and API are separate npm workspaces with independent build configurations and responsibilities. The `shared` package exports health, error, authentication and canonical cricket event contracts, plus the stable demo match ID. In development, Vite forwards `/api` to port 4000. In production, Express serves `apps/web/dist` and retains API routing on one origin. The backend health endpoint has no database dependency. The frontend match desk still displays illustrative fixtures; it does not read the new live API until Phase 5.
+The web and API are separate npm workspaces with independent build configurations and responsibilities. The `shared` package exports health, error, authentication and canonical cricket event contracts, plus the stable demo match ID. In development, Vite forwards `/api` and `/ws` to port 4000. In production, Express serves `apps/web/dist`, REST and WebSocket upgrades on one origin. The backend health endpoint has no database dependency. The frontend match desk still displays illustrative fixtures; it does not read the live API until Phase 5.
 
 ## Phase 2 authentication
 
@@ -84,7 +86,35 @@ The first innings target becomes its score plus one. The chase stops as soon as 
 
 The server's `DemoScheduler` starts automatically outside tests at a default 2,000 ms interval, schedules the next tick only after the previous one settles, backs off after failures, and stops before database disconnect. It seeds the demo if missing and recovers the persisted score after restart. One process queues manual and automatic requests by match. A PostgreSQL transaction advisory lock serializes match writers across connections; serializable transactions have bounded conflict retries, and the unique match/sequence index is a final guard. This protects stored state, but multiple API replicas would each start a scheduler: leader election or a shared job coordinator remains a Phase 10 scaling task. The in-process event publisher runs only after commit; PostgreSQL history remains the durable recovery source if a process dies before publication.
 
-`GET /api/matches` returns `{ matches: [...] }`, `GET /api/matches/:id` returns `{ match }`, and `GET /api/matches/:id/balls?since=<seq>` returns exactly `{ balls: [...] }` with all events strictly after `since` in ascending order. `POST /api/matches/:id/simulate` is a bodyless admin-only one-delivery command returning `{ ball }`. Unknown matches return 404 and invalid `since` values return 400. A match detail contains current-cycle innings and scorecards, recent balls, fall of wickets, partnership, target and rates. Rates use legal balls, with `null` for undefined zero-denominator values. History is retained without deletion; at a two-second interval one demo can create up to roughly 43,200 ball rows a day. The unbounded REST history response will need explicit chunking for large replay consumers in Phase 4.
+`GET /api/matches` returns `{ matches: [...] }`, `GET /api/matches/:id` returns `{ match }`, and `GET /api/matches/:id/balls?since=<seq>` returns exactly `{ balls: [...] }` with all events strictly after `since` in ascending order. `POST /api/matches/:id/simulate` is a bodyless admin-only one-delivery command returning `{ ball }`. Unknown matches return 404 and invalid `since` values return 400. A match detail contains current-cycle innings and scorecards, recent balls, fall of wickets, partnership, target and rates. Rates use legal balls, with `null` for undefined zero-denominator values. History is retained without deletion; at a two-second interval one demo can create up to roughly 43,200 ball rows a day. WebSocket replay now uses bounded batches; the unbounded REST history response remains a growth limitation.
+
+## Phase 4 WebSocket transport
+
+```mermaid
+sequenceDiagram
+  participant Simulator
+  participant PG as PostgreSQL
+  participant Publisher as Post-commit publisher
+  participant WS as WebSocket server
+  participant Client
+  Simulator->>PG: Commit ball, score and increasing seq
+  PG-->>Simulator: Commit successful
+  Simulator->>Publisher: Canonical BallEvent
+  Publisher->>WS: Publish by matchId
+  WS->>Client: JSON ball event
+  Client->>WS: Reconnect /ws?matchId=demo&since=lastProcessedSeq
+  WS->>PG: Read bounded indexed batches after cursor
+  PG-->>WS: Ordered persisted balls
+  WS->>Client: Replay balls, then ready, then live balls
+```
+
+`RealtimeServer` attaches a no-server `ws` instance to the existing HTTP listener. Upgrade validation checks exact path and query, existing match, non-future cursor and configured browser Origin. Missing `since` means zero and replays from the beginning. The public stream needs no JWT and accepts no application messages. A match-keyed registry holds active sessions. The Phase 3 publisher is subscribed once per API process and emits only after the transaction commits; a failed client cannot roll back the simulator.
+
+`ClientSession` is registered before its replay high-water query, so concurrent publications are buffered. It reads rows where `seq > cursor` in bounded indexed batches through that high-water value, deduplicates buffered overlap, and drains live events in order. If a later publication exposes a sequence gap, it reads missing committed rows from PostgreSQL before sending the later event. Missing persisted data closes the stream for reconnect rather than silently skipping a ball. The `ready` control message follows initial replay. The persisted match-detail snapshot now uses a repeatable-read transaction so `latestSeq`, scorecards and recent balls describe one database snapshot for Phase 5's REST-then-WS flow.
+
+Socket output and replay buffers have independent limits; a slow consumer closes with retryable code 1013. A shared 25-second ping/pong interval removes stale sockets. Shutdown stops upgrades and the simulator, closes sessions, clears the timer and publisher subscription, then disconnects PostgreSQL. Metrics stay internal to the process. The browser `MatchStream` uses native WebSocket, last-processed-sequence reconnect, gap detection, bounded jittered backoff and lifecycle cleanup; it is not mounted into the illustrative scoreboard yet.
+
+This is a **single-instance realtime deployment**. PostgreSQL gives durable replay, but the in-process publisher does not broadcast to clients attached to other API replicas. Phase 10 needs Redis fanout, a single scheduler leader and sequence-gap repair after lost Pub/Sub messages. Redis Pub/Sub is not durable replay storage. A reverse proxy must forward WebSocket upgrades and preserve browser Origin; use `wss://` behind HTTPS. See [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md) for tests and load measurements.
 
 ## Implemented choices
 
@@ -101,7 +131,7 @@ The server's `DemoScheduler` starts automatically outside tests at a default 2,0
 
 `User`, `Match`, `MatchCycle`, `Innings`, `Ball`, `Team`, `Player` and scorecard projections are implemented. Future entities include `Prediction` and `ChatMessage`. A user will own predictions and chat messages; a prediction will reference a match and cycle. Their exact fields and constraints remain undecided.
 
-Clients reconnect to `/ws?matchId=<id>&since=<seq>`. The service replays persisted events with `seq` greater than the supplied cursor before joining live broadcast, with an ordering boundary that avoids a replay/live gap. Delivery messages use `{ "type": "ball", "seq": <increasing integer>, ... }`. Redis Pub/Sub is planned to fan out match events across API instances; PostgreSQL remains the durable event source.
+Clients reconnect to `/ws?matchId=<id>&since=<seq>`. Phase 4 implements persisted replay and in-process broadcast as described below. Redis Pub/Sub remains planned for fanout across API instances; PostgreSQL remains the durable event source.
 
 Prediction submissions use innings, over and one of `0-5`, `6-10`, `11+`. The server will close each prediction window before the over begins and enforce uniqueness/locking transactionally, using server time and persisted match state as authority.
 
@@ -109,7 +139,7 @@ AI answers will be grounded in current match state and selected delivery history
 
 ## Security and scaling
 
-Phase 2 hashes passwords with salted asynchronous scrypt, validates auth bodies, limits auth attempts per IP, verifies JWT signatures and current database roles, and redacts sensitive headers from request logs. Phase 3 validates cricket route inputs, checks admin role on manual simulation, uses database constraints and transactions, and exposes no secrets in ball events. JWT secrets remain server-only. The auth rate limiter is in memory, so horizontal API replicas will need a shared rate-limit store. Same-origin deployment simplifies browser CORS; configured CORS remains restrictive for development. Future replicas can share PostgreSQL persistence and Redis event fanout. Sticky sessions are not a substitute for cross-instance message distribution.
+Phase 2 hashes passwords with salted asynchronous scrypt, validates auth bodies, limits auth attempts per IP, verifies JWT signatures and current database roles, and redacts sensitive headers from request logs. Phase 3 validates cricket route inputs, checks admin role on manual simulation, uses database constraints and transactions, and exposes no secrets in ball events. Phase 4 validates WebSocket upgrades, checks browser Origins, limits connections, upgrade rate, replay memory and socket output queues, and treats the public stream as read-only. Source limits use the socket's remote address, not untrusted `X-Forwarded-For`; a trusted reverse proxy deployment must revisit that policy. JWT secrets remain server-only. The auth rate limiter is in memory, so horizontal API replicas will need a shared rate-limit store. Future replicas can share PostgreSQL persistence and Redis event fanout. Sticky sessions are not a substitute for cross-instance message distribution.
 
 ## Trade-offs
 
@@ -117,7 +147,7 @@ Express is intentionally small and familiar for a solo developer walkthrough. A 
 
 ## Mandatory API contract
 
-The routes below are the stable competition contract. Health, signup/login and the match REST routes are implemented through Phase 3. Other competition routes remain planned; clients receive a real not-found response until implemented.
+The routes below are the stable competition contract. Health, signup/login, match REST and WebSocket streaming are implemented through Phase 4. Other competition routes remain planned; clients receive a real not-found response until implemented.
 
 | Method | Path                                 | Phase 3 status / contract                                                       |
 | ------ | ------------------------------------ | ------------------------------------------------------------------------------- |
@@ -126,7 +156,7 @@ The routes below are the stable competition contract. Health, signup/login and t
 | POST   | `/api/auth/login`                    | Implemented; body `{ email, password }`; 200 `{ token, user }`                  |
 | GET    | `/api/matches`                       | Implemented; `{ matches: [...] }`                                               |
 | GET    | `/api/matches/:id/balls?since=<seq>` | Implemented; history `{ balls: [...] }`                                         |
-| WS     | `/ws?matchId=<id>&since=<seq>`       | Planned; delivery message has `type: "ball"` and increasing integer `seq`       |
+| WS     | `/ws?matchId=<id>&since=<seq>`       | Implemented; canonical `type: "ball"` and increasing integer `seq`              |
 | POST   | `/api/matches/:id/predictions`       | Planned; body `{ innings, over, bucket }`; buckets exactly `0-5`, `6-10`, `11+` |
 | GET    | `/api/matches/:id/leaderboard`       | Planned                                                                         |
 | POST   | `/api/matches/:id/chat`              | Planned; body `{ text }`; abusive messages return HTTP 422                      |
@@ -137,7 +167,7 @@ Protected requests use `Authorization: Bearer <token>`. The permanent demo match
 
 Phase 2 also implements `GET /api/auth/me` returning `{ user }` for a valid Bearer token and `GET /api/auth/admin-check` returning 204 for admins, 403 for fans. The latter verifies role middleware without adding simulator behavior.
 
-Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. The `WS /ws` contract is still planned; no WebSocket server is started in this phase.
+Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. Phase 4 adds the public read-only `WS /ws` stream. It sends canonical persisted ball events and a distinct `{ type: "ready", matchId, seq }` control message after the initial replay boundary.
 
 ## Frontend design direction
 

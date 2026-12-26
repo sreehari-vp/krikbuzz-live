@@ -131,7 +131,8 @@ describe("PostgreSQL authentication", () => {
       .setIssuedAt(Math.floor(Date.now() / 1000) - 3600)
       .setExpirationTime(Math.floor(Date.now() / 1000) - 3500)
       .sign(new TextEncoder().encode(secret));
-    const tampered = token.slice(0, -1) + (token.endsWith("a") ? "b" : "a");
+    const [header, payload, signature] = token.split(".");
+    const tampered = `${header}.${payload}.${signature![0] === "a" ? "b" : "a"}${signature!.slice(1)}`;
     for (const authorization of [
       undefined,
       "Basic abc",

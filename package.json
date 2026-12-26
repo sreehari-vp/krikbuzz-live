@@ -25,6 +25,8 @@
     "db:migrate:deploy": "prisma migrate deploy --schema apps/api/prisma/schema.prisma",
     "db:seed": "node --env-file=.env --import tsx apps/api/prisma/seed.ts",
     "db:seed:demo": "node --env-file=.env --import tsx apps/api/prisma/seed-demo.ts",
+    "test:ws:load": "node apps/api/scripts/ws-load.mjs",
+    "test:ws:reconnect": "npm run build && node apps/api/scripts/ws-reconnect.mjs",
     "format": "prettier --write .",
     "format:check": "prettier --check ."
   },

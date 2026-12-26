@@ -17,7 +17,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   CORS_ORIGIN: z
     .string()
-    .default("http://localhost:5173")
+    .default("http://localhost:5173,http://127.0.0.1:5173")
     .transform((value) =>
       value
         .split(",")
@@ -34,6 +34,43 @@ const envSchema = z.object({
     .min(50)
     .max(3000)
     .default(2000),
+  WS_MAX_CONNECTIONS: z.coerce
+    .number()
+    .int()
+    .min(50)
+    .max(100_000)
+    .default(1000),
+  WS_MAX_CONNECTIONS_PER_SOURCE: z.coerce
+    .number()
+    .int()
+    .min(50)
+    .max(100_000)
+    .default(200),
+  WS_UPGRADES_PER_MINUTE: z.coerce
+    .number()
+    .int()
+    .min(50)
+    .max(100_000)
+    .default(120),
+  WS_REPLAY_BATCH_SIZE: z.coerce.number().int().min(1).max(2000).default(500),
+  WS_MAX_REPLAY_BUFFER_EVENTS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(100_000)
+    .default(2000),
+  WS_MAX_SOCKET_QUEUE_BYTES: z.coerce
+    .number()
+    .int()
+    .min(1024)
+    .max(100_000_000)
+    .default(1_048_576),
+  WS_HEARTBEAT_MS: z.coerce
+    .number()
+    .int()
+    .min(100)
+    .max(120_000)
+    .default(25_000),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

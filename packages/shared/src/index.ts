@@ -70,6 +70,13 @@ export interface BallEvent {
   matchComplete: boolean;
   createdAt: string;
 }
+/** Sent after initial persisted replay and buffered live events have drained. */
+export interface StreamReadyEvent {
+  type: "ready";
+  matchId: string;
+  seq: number;
+}
+export type MatchStreamMessage = BallEvent | StreamReadyEvent;
 export interface MatchTeam {
   id: string;
   name: string;

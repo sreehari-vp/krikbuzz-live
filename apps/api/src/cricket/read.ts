@@ -94,109 +94,121 @@ const detailInclude = {
 } as const satisfies Prisma.MatchInclude;
 
 export async function getMatchDetail(id: string): Promise<MatchDetail> {
-  const match = await db.match.findUnique({
-    where: { id },
-    include: detailInclude,
-  });
-  if (!match) throw new MatchNotFound();
-  const currentCycle = match.cycles.find(
-    (cycle) => cycle.number === match.currentCycleNumber,
-  );
-  if (!currentCycle) throw new Error("Current match cycle is missing.");
-  const [wickets, recent] = await Promise.all([
-    db.ball.findMany({
-      where: { cycleId: currentCycle.id, wicket: true },
-      orderBy: { seq: "asc" },
-      select: {
-        inningsId: true,
-        seq: true,
-        dismissedId: true,
-        scoreRuns: true,
-        scoreWickets: true,
-        legalBallsAfter: true,
-      },
-    }),
-    db.ball.findMany({
-      where: { matchId: id },
-      orderBy: { seq: "desc" },
-      take: 12,
-      include: { cycle: true, innings: true },
-    }),
-  ]);
-  const inningsDetails: InningsDetail[] = currentCycle.innings.map(
-    (innings) => {
-      const batting: BattingLine[] = innings.battingStats
-        .filter(
-          (stat) =>
-            stat.player.battingOrder <= innings.nextBatterIndex ||
-            stat.runs > 0 ||
-            stat.balls > 0,
-        )
-        .sort((a, b) => a.player.battingOrder - b.player.battingOrder)
-        .map((stat) => ({
-          playerId: stat.playerId,
-          name: stat.player.name,
-          runs: stat.runs,
-          balls: stat.balls,
-          fours: stat.fours,
-          sixes: stat.sixes,
-          strikeRate: perHundredRate(stat.runs, stat.balls),
-          dismissed: stat.dismissed,
-          dismissal: publicDismissal(stat.dismissalType),
-        }));
-      const bowling: BowlingLine[] = innings.bowlingStats
-        .filter(
-          (stat) => stat.legalBalls > 0 || stat.playerId === innings.bowlerId,
-        )
-        .sort((a, b) => a.player.battingOrder - b.player.battingOrder)
-        .map((stat) => ({
-          playerId: stat.playerId,
-          name: stat.player.name,
-          legalBalls: stat.legalBalls,
-          overs: formatOvers(stat.legalBalls),
-          runsConceded: stat.runsConceded,
-          wickets: stat.wickets,
-          economy: perOverRate(stat.runsConceded, stat.legalBalls),
-        }));
-      return {
-        number: innings.number,
-        battingTeamId: innings.battingTeamId,
-        bowlingTeamId: innings.bowlingTeamId,
-        score: scoreSnapshot(innings.runs, innings.wickets, innings.legalBalls),
-        extras: innings.extras,
-        target: innings.target,
-        complete: innings.complete,
-        strikerId: innings.strikerId,
-        nonStrikerId: innings.nonStrikerId,
-        bowlerId: innings.bowlerId,
-        freeHit: innings.freeHit,
-        partnership: {
-          runs: innings.partnershipRuns,
-          balls: innings.partnershipBalls,
+  return db.$transaction(
+    async (tx) => {
+      const match = await tx.match.findUnique({
+        where: { id },
+        include: detailInclude,
+      });
+      if (!match) throw new MatchNotFound();
+      const currentCycle = match.cycles.find(
+        (cycle) => cycle.number === match.currentCycleNumber,
+      );
+      if (!currentCycle) throw new Error("Current match cycle is missing.");
+      const [wickets, recent] = await Promise.all([
+        tx.ball.findMany({
+          where: { cycleId: currentCycle.id, wicket: true },
+          orderBy: { seq: "asc" },
+          select: {
+            inningsId: true,
+            seq: true,
+            dismissedId: true,
+            scoreRuns: true,
+            scoreWickets: true,
+            legalBallsAfter: true,
+          },
+        }),
+        tx.ball.findMany({
+          where: { matchId: id },
+          orderBy: { seq: "desc" },
+          take: 12,
+          include: { cycle: true, innings: true },
+        }),
+      ]);
+      const inningsDetails: InningsDetail[] = currentCycle.innings.map(
+        (innings) => {
+          const batting: BattingLine[] = innings.battingStats
+            .filter(
+              (stat) =>
+                stat.player.battingOrder <= innings.nextBatterIndex ||
+                stat.runs > 0 ||
+                stat.balls > 0,
+            )
+            .sort((a, b) => a.player.battingOrder - b.player.battingOrder)
+            .map((stat) => ({
+              playerId: stat.playerId,
+              name: stat.player.name,
+              runs: stat.runs,
+              balls: stat.balls,
+              fours: stat.fours,
+              sixes: stat.sixes,
+              strikeRate: perHundredRate(stat.runs, stat.balls),
+              dismissed: stat.dismissed,
+              dismissal: publicDismissal(stat.dismissalType),
+            }));
+          const bowling: BowlingLine[] = innings.bowlingStats
+            .filter(
+              (stat) =>
+                stat.legalBalls > 0 || stat.playerId === innings.bowlerId,
+            )
+            .sort((a, b) => a.player.battingOrder - b.player.battingOrder)
+            .map((stat) => ({
+              playerId: stat.playerId,
+              name: stat.player.name,
+              legalBalls: stat.legalBalls,
+              overs: formatOvers(stat.legalBalls),
+              runsConceded: stat.runsConceded,
+              wickets: stat.wickets,
+              economy: perOverRate(stat.runsConceded, stat.legalBalls),
+            }));
+          return {
+            number: innings.number,
+            battingTeamId: innings.battingTeamId,
+            bowlingTeamId: innings.bowlingTeamId,
+            score: scoreSnapshot(
+              innings.runs,
+              innings.wickets,
+              innings.legalBalls,
+            ),
+            extras: innings.extras,
+            target: innings.target,
+            complete: innings.complete,
+            strikerId: innings.strikerId,
+            nonStrikerId: innings.nonStrikerId,
+            bowlerId: innings.bowlerId,
+            freeHit: innings.freeHit,
+            partnership: {
+              runs: innings.partnershipRuns,
+              balls: innings.partnershipBalls,
+            },
+            batting,
+            bowling,
+            fallOfWickets: wickets
+              .filter(
+                (ball) => ball.inningsId === innings.id && ball.dismissedId,
+              )
+              .map((ball) => ({
+                seq: ball.seq,
+                playerId: ball.dismissedId!,
+                score: ball.scoreRuns,
+                wickets: ball.scoreWickets,
+                over: formatOvers(ball.legalBallsAfter),
+              })),
+          };
         },
-        batting,
-        bowling,
-        fallOfWickets: wickets
-          .filter((ball) => ball.inningsId === innings.id && ball.dismissedId)
-          .map((ball) => ({
-            seq: ball.seq,
-            playerId: ball.dismissedId!,
-            score: ball.scoreRuns,
-            wickets: ball.scoreWickets,
-            over: formatOvers(ball.legalBallsAfter),
-          })),
+      );
+      return {
+        ...summary(match),
+        inningsDetails,
+        recentBalls: recent
+          .reverse()
+          .map((ball) =>
+            serializeBall(ball, ball.cycle.number, ball.innings.number),
+          ),
       };
     },
+    { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
   );
-  return {
-    ...summary(match),
-    inningsDetails,
-    recentBalls: recent
-      .reverse()
-      .map((ball) =>
-        serializeBall(ball, ball.cycle.number, ball.innings.number),
-      ),
-  };
 }
 
 export async function getBallHistory(

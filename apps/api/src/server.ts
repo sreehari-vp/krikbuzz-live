@@ -3,8 +3,10 @@ import { config } from "./config/env.js";
 import { createApp } from "./app.js";
 import { db } from "./lib/db.js";
 import { DemoScheduler } from "./cricket/scheduler.js";
+import { RealtimeServer } from "./realtime/server.js";
 
 const server = createServer(createApp());
+const realtime = new RealtimeServer(server, config);
 const scheduler = new DemoScheduler({
   intervalMs: config.SIMULATION_INTERVAL_MS,
 });
@@ -14,7 +16,9 @@ async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   process.stdout.write(`Received ${signal}; closing HTTP server.\n`);
+  realtime.stopAccepting();
   await scheduler.stop();
+  await realtime.close();
   const timeout = setTimeout(() => server.closeAllConnections(), 10_000);
   timeout.unref();
   await new Promise<void>((resolve) => {

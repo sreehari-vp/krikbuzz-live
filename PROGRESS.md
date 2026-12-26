@@ -5,7 +5,7 @@
 | 1     | Project foundation          | Complete; Docker services now verified healthy |
 | 2     | Database and authentication | Complete locally; remote CI unverified         |
 | 3     | Cricket simulation engine   | Complete locally; remote CI unverified         |
-| 4     | Real-time WebSocket engine  | Not started                                    |
+| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified         |
 | 5     | Live match frontend         | Not started                                    |
 | 6     | Predictions and leaderboard | Not started                                    |
 | 7     | Fan chat                    | Not started                                    |
@@ -72,8 +72,24 @@ The developer subsequently committed Phase 2 as `2ce60ca`; Phase 3 work began on
 
 ### Phase 3 remaining checks and limits
 
-Remote CI has not yet run on this worktree. Prisma 6 CLI advisories remain. The current history API returns all newer records without pagination, and multi-instance scheduler leader election is not implemented. WebSockets and live frontend data integration remain later phases.
+At the Phase 3 checkpoint, remote CI had not run on that worktree. Prisma 6 CLI advisories remained. The history API returned all newer records without pagination, and multi-instance scheduler leader election was not implemented. WebSockets and live frontend data integration were still later phases.
 
 ### Next action
 
-Review the implementation and local verification results, then explicitly approve the Git checkpoint before any commit or push. Phase 4 WebSocket work can follow that review.
+The developer subsequently committed Phase 3 as `707c622`; Phase 4 began on a clean worktree.
+
+## Phase 4 WebSocket streaming · 2026-12-26
+
+- Attached `ws` to the existing HTTP listener at the exact public `/ws?matchId=<id>&since=<seq>` path. The stream is read-only and unauthenticated; browser Origins, query parameters, match existence and cursors are checked before upgrade. Missing `since` means zero; future cursors return 409.
+- Added match-keyed subscriptions, bounded PostgreSQL replay, high-water and buffered replay/live handoff, per-session sequence deduplication, database gap repair, socket output and replay limits, shared ping/pong heartbeat, internal metrics and graceful teardown. Match detail now reads in one repeatable-read transaction for a consistent Phase 5 snapshot cursor.
+- Added a native browser transport and `useMatchStream` hook without mounting them in the approved illustrative scoreboard. Vite proxies `/ws`; browser-origin proxy verification initially returned 403 because the local CORS setting omitted `127.0.0.1`. Both loopback origins are now in the example/default configuration and local ignored `.env`. The rerun received `ready` followed by a ball; proxied health remained exactly `{"status":"ok"}`.
+- Mocked socket and PostgreSQL-backed integration tests cover upgrade validation, isolation, ordered batched replay, cross-cycle and restart replay, race barriers, delayed/out-of-order publication, gap repair, slow-client cleanup, heartbeats, shutdown, canonical post-commit broadcasting and rollback exclusion. Browser transport tests cover URLs, parsing, deduplication, gaps, cursor reconnect, permanent errors, match changes and lifecycle cleanup.
+- The actual 50-client production WebSocket load test observed 20 common normal-cadence deliveries, 1,000 expected and 1,000 received observations, zero missing/duplicates/out-of-order, and no client errors. Receipt latency from persisted ball timestamp on the same machine: minimum 7 ms, mean 10.686 ms, median 10 ms, P95 18 ms, P99 19 ms, maximum 19 ms; 100% were within one second. The 19 sampled inter-ball gaps were 2,026–2,067 ms, mean 2,040.3 ms.
+- The actual three-client reconnect test disconnected clients at sequences 431 and 433, verified replay against REST while deliveries continued, restarted the API, then replayed from sequence 436. It checked 15 replayed events with zero missing/duplicates/out-of-order and received live deliveries after both handoffs.
+- A clean `npm ci` installed 493 packages; Prisma client generation and migration deployment passed with no pending migration. Final lint, Prettier check, strict typecheck, **64 tests in ten files**, and production build passed. A final production server returned exact health 200, `/match/demo` 200, unknown API route 404, match detail 200, and direct WebSocket `ready` then ball. The unchanged homepage was inspected at 1440×900 and 390×844 with API connected, labeled previews, and no document-wide overflow.
+- Full and `--omit=dev` npm audits both report the same four high findings in `prisma -> @prisma/config -> deepmerge-ts/effect`; `ws` added no new finding. npm proposes a breaking Prisma 8.0.1 upgrade, which was not forced. Git diff checks passed; no real secret or generated `dist` was tracked.
+- Redis fanout, multi-instance scheduler leadership and live frontend score integration remain later phases. Remote CI for this worktree has not run.
+
+### Phase 4 next action
+
+Review the local result and explicitly approve a Git checkpoint before any commit or push. Phase 5 can then connect the approved scorecard to the existing REST snapshot and WebSocket transport.
