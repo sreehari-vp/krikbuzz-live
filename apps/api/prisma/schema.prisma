@@ -21,3 +21,199 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 }
+
+enum PlayingRole {
+  BATTER
+  KEEPER
+  ALL_ROUNDER
+  BOWLER
+}
+
+enum ExtraType {
+  WIDE
+  NO_BALL
+}
+
+enum DismissalType {
+  BOWLED
+  CAUGHT
+  LBW
+  RUN_OUT
+}
+
+model Team {
+  id                 String       @id @db.VarChar(32)
+  name               String       @db.VarChar(80)
+  shortName          String       @db.VarChar(8)
+  brandColor         String       @db.VarChar(7)
+  players            Player[]
+  homeMatches        Match[]      @relation("HomeTeam")
+  awayMatches        Match[]      @relation("AwayTeam")
+  battingInnings     Innings[]    @relation("BattingTeam")
+  bowlingInnings     Innings[]    @relation("BowlingTeam")
+  battingFirstCycles MatchCycle[] @relation("BattingFirst")
+  tossCycles         MatchCycle[] @relation("TossWinner")
+  winningCycles      MatchCycle[] @relation("CycleWinner")
+}
+
+model Player {
+  id                  String               @id @db.VarChar(32)
+  teamId              String               @db.VarChar(32)
+  team                Team                 @relation(fields: [teamId], references: [id])
+  name                String               @db.VarChar(80)
+  role                PlayingRole
+  battingOrder        Int
+  battingSkill        Int
+  bowlingSkill        Int
+  aggression          Int
+  battingStats        BatterInningsStats[]
+  bowlingStats        BowlerInningsStats[]
+  strikerInnings      Innings[]            @relation("Striker")
+  nonStrikerInnings   Innings[]            @relation("NonStriker")
+  bowlerInnings       Innings[]            @relation("CurrentBowler")
+  ballsBatted         Ball[]               @relation("BallBatter")
+  ballsNonStriker     Ball[]               @relation("BallNonStriker")
+  ballsBowled         Ball[]               @relation("BallBowler")
+  ballsDismissed      Ball[]               @relation("BallDismissed")
+
+  @@unique([teamId, battingOrder])
+}
+
+model Match {
+  id                   String       @id @db.VarChar(32)
+  homeTeamId           String       @db.VarChar(32)
+  awayTeamId           String       @db.VarChar(32)
+  homeTeam             Team         @relation("HomeTeam", fields: [homeTeamId], references: [id])
+  awayTeam             Team         @relation("AwayTeam", fields: [awayTeamId], references: [id])
+  venue                String       @db.VarChar(100)
+  format               String       @db.VarChar(8)
+  currentCycleNumber   Int          @default(1)
+  currentInningsNumber Int          @default(1)
+  latestSeq            Int          @default(0)
+  cycles               MatchCycle[]
+  balls                Ball[]
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+}
+
+model MatchCycle {
+  id                 String    @id @default(uuid()) @db.Uuid
+  matchId            String    @db.VarChar(32)
+  match              Match     @relation(fields: [matchId], references: [id])
+  number             Int
+  tossWinnerTeamId   String    @db.VarChar(32)
+  battingFirstTeamId String    @db.VarChar(32)
+  winnerTeamId       String?   @db.VarChar(32)
+  tossWinnerTeam     Team      @relation("TossWinner", fields: [tossWinnerTeamId], references: [id])
+  battingFirstTeam   Team      @relation("BattingFirst", fields: [battingFirstTeamId], references: [id])
+  winnerTeam         Team?     @relation("CycleWinner", fields: [winnerTeamId], references: [id])
+  complete           Boolean   @default(false)
+  result             String?   @db.VarChar(180)
+  innings            Innings[]
+  balls              Ball[]
+  createdAt          DateTime  @default(now())
+  completedAt        DateTime?
+
+  @@unique([matchId, number])
+  @@index([matchId, complete])
+}
+
+model Innings {
+  id                String               @id @default(uuid()) @db.Uuid
+  cycleId           String               @db.Uuid
+  cycle             MatchCycle           @relation(fields: [cycleId], references: [id])
+  number            Int
+  battingTeamId     String               @db.VarChar(32)
+  bowlingTeamId     String               @db.VarChar(32)
+  battingTeam       Team                 @relation("BattingTeam", fields: [battingTeamId], references: [id])
+  bowlingTeam       Team                 @relation("BowlingTeam", fields: [bowlingTeamId], references: [id])
+  runs              Int                  @default(0)
+  wickets           Int                  @default(0)
+  legalBalls        Int                  @default(0)
+  extras            Int                  @default(0)
+  target            Int?
+  strikerId         String?              @db.VarChar(32)
+  nonStrikerId      String?              @db.VarChar(32)
+  bowlerId          String?              @db.VarChar(32)
+  striker           Player?              @relation("Striker", fields: [strikerId], references: [id])
+  nonStriker        Player?              @relation("NonStriker", fields: [nonStrikerId], references: [id])
+  bowler            Player?              @relation("CurrentBowler", fields: [bowlerId], references: [id])
+  nextBatterIndex   Int                  @default(2)
+  partnershipRuns   Int                  @default(0)
+  partnershipBalls  Int                  @default(0)
+  freeHit           Boolean              @default(false)
+  complete          Boolean              @default(false)
+  balls             Ball[]
+  battingStats      BatterInningsStats[]
+  bowlingStats      BowlerInningsStats[]
+  createdAt         DateTime             @default(now())
+  completedAt       DateTime?
+
+  @@unique([cycleId, number])
+}
+
+model BatterInningsStats {
+  inningsId     String        @db.Uuid
+  playerId      String        @db.VarChar(32)
+  innings       Innings       @relation(fields: [inningsId], references: [id])
+  player        Player        @relation(fields: [playerId], references: [id])
+  runs          Int           @default(0)
+  balls         Int           @default(0)
+  fours         Int           @default(0)
+  sixes         Int           @default(0)
+  dismissed     Boolean       @default(false)
+  dismissalType DismissalType?
+
+  @@id([inningsId, playerId])
+}
+
+model BowlerInningsStats {
+  inningsId    String  @db.Uuid
+  playerId     String  @db.VarChar(32)
+  innings      Innings @relation(fields: [inningsId], references: [id])
+  player       Player  @relation(fields: [playerId], references: [id])
+  legalBalls   Int     @default(0)
+  runsConceded Int     @default(0)
+  wickets      Int     @default(0)
+
+  @@id([inningsId, playerId])
+}
+
+model Ball {
+  id              String         @id @default(uuid()) @db.Uuid
+  matchId         String         @db.VarChar(32)
+  cycleId         String         @db.Uuid
+  inningsId       String         @db.Uuid
+  match           Match          @relation(fields: [matchId], references: [id])
+  cycle           MatchCycle     @relation(fields: [cycleId], references: [id])
+  innings         Innings        @relation(fields: [inningsId], references: [id])
+  seq             Int
+  over            Int
+  ball            Int
+  legal           Boolean
+  batterId        String         @db.VarChar(32)
+  nonStrikerId    String         @db.VarChar(32)
+  bowlerId        String         @db.VarChar(32)
+  batter          Player         @relation("BallBatter", fields: [batterId], references: [id])
+  nonStriker      Player         @relation("BallNonStriker", fields: [nonStrikerId], references: [id])
+  bowler          Player         @relation("BallBowler", fields: [bowlerId], references: [id])
+  batterRuns      Int
+  extras          Int
+  extraType       ExtraType?
+  runs            Int
+  wicket          Boolean
+  dismissalType   DismissalType?
+  dismissedId     String?        @db.VarChar(32)
+  dismissedPlayer Player?        @relation("BallDismissed", fields: [dismissedId], references: [id])
+  scoreRuns       Int
+  scoreWickets    Int
+  legalBallsAfter Int
+  freeHit         Boolean
+  inningsComplete Boolean
+  matchComplete   Boolean
+  createdAt       DateTime       @default(now())
+
+  @@unique([matchId, seq])
+  @@index([inningsId, seq])
+  @@index([cycleId, seq])
+}

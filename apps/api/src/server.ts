@@ -2,34 +2,55 @@ import { createServer } from "node:http";
 import { config } from "./config/env.js";
 import { createApp } from "./app.js";
 import { db } from "./lib/db.js";
+import { DemoScheduler } from "./cricket/scheduler.js";
 
 const server = createServer(createApp());
+const scheduler = new DemoScheduler({
+  intervalMs: config.SIMULATION_INTERVAL_MS,
+});
 let shuttingDown = false;
 
-function shutdown(signal: string) {
+async function shutdown(signal: string) {
   if (shuttingDown) return;
   shuttingDown = true;
   process.stdout.write(`Received ${signal}; closing HTTP server.\n`);
-  server.close(async (error) => {
-    try {
-      await db.$disconnect();
-    } catch {
-      process.stderr.write("Database disconnect failed.\n");
-      process.exitCode = 1;
-    }
-    if (error) {
-      process.stderr.write("HTTP server shutdown failed.\n");
-      process.exitCode = 1;
-    }
-  });
+  await scheduler.stop();
   const timeout = setTimeout(() => server.closeAllConnections(), 10_000);
   timeout.unref();
+  await new Promise<void>((resolve) => {
+    server.close((error) => {
+      if (error) {
+        process.stderr.write("HTTP server shutdown failed.\n");
+        process.exitCode = 1;
+      }
+      resolve();
+    });
+  });
+  clearTimeout(timeout);
+  try {
+    await db.$disconnect();
+  } catch {
+    process.stderr.write("Database disconnect failed.\n");
+    process.exitCode = 1;
+  }
 }
 
-server.listen(config.PORT, () =>
+server.listen(config.PORT, () => {
   process.stdout.write(
     `Krikbuzz API listening on http://localhost:${config.PORT}\n`,
-  ),
-);
-process.on("SIGINT", () => shutdown("SIGINT"));
-process.on("SIGTERM", () => shutdown("SIGTERM"));
+  );
+  if (config.NODE_ENV !== "test" && config.SIMULATION_ENABLED === "true")
+    scheduler.start();
+});
+process.on("SIGINT", () => {
+  void shutdown("SIGINT").catch(() => {
+    process.stderr.write("Shutdown failed.\n");
+    process.exitCode = 1;
+  });
+});
+process.on("SIGTERM", () => {
+  void shutdown("SIGTERM").catch(() => {
+    process.stderr.write("Shutdown failed.\n");
+    process.exitCode = 1;
+  });
+});

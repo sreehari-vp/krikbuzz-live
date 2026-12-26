@@ -4,7 +4,7 @@
 | ----- | --------------------------- | ---------------------------------------------- |
 | 1     | Project foundation          | Complete; Docker services now verified healthy |
 | 2     | Database and authentication | Complete locally; remote CI unverified         |
-| 3     | Cricket simulation engine   | Not started                                    |
+| 3     | Cricket simulation engine   | Complete locally; remote CI unverified         |
 | 4     | Real-time WebSocket engine  | Not started                                    |
 | 5     | Live match frontend         | Not started                                    |
 | 6     | Predictions and leaderboard | Not started                                    |
@@ -26,7 +26,7 @@
 
 ## Current checkpoint
 
-Phase 1 and the match desk were verified previously. Docker PostgreSQL and Redis are now running and healthy locally. Phase 2 adds persisted authentication; the separate test database and initial migration have been exercised. A developer review and explicit Git checkpoint approval remain pending.
+Phases 1 and 2 were committed before this Phase 3 work. PostgreSQL and Redis are healthy locally. The cricket schema and simulation have passed local verification. Developer review and explicit Git checkpoint approval are still required before commit or push.
 
 ## CI TypeScript resolution · 2026-12-25
 
@@ -50,8 +50,30 @@ The homepage and matches directory now share filterable illustrative fixtures. T
 
 ### Remaining checks and limits
 
-Remote GitHub Actions for this worktree has not run. Prisma advisories remain. JWT logout has no server-side revocation until token expiry, and the auth rate limiter is local to one API instance. Phase 3 is not started.
+This was the Phase 2 checkpoint. Prisma advisories remain. JWT logout has no server-side revocation until token expiry, and the auth rate limiter is local to one API instance.
 
 ### Next action
 
-Review the diff and untracked files with the developer before any commit or push. Plan Phase 3 simulation only after this checkpoint is approved.
+The developer subsequently committed Phase 2 as `2ce60ca`; Phase 3 work began on a clean worktree.
+
+## Phase 3 cricket simulation · 2026-12-26
+
+- Added additive Team, Player, Match, MatchCycle, Innings, Ball and batting/bowling statistics tables with foreign keys, counter checks and a unique indexed `(matchId, seq)`. Both development and isolated test databases applied the new migration. The development User count was three before and after migration.
+- Seeded fictional Mumbai Mariners and Chennai Comets XIs (22 distinct players) and stable match `demo`. Repeated demo seeding did not reset progress or touch user accounts.
+- Added weighted, seedable outcome generation; a pure T20 rules engine; transactional delivery and scorecard updates; a post-commit event hook; match list/detail/history routes; admin-only one-delivery control; and a self-scheduling loop. The existing frontend remains labeled as illustrative preview data.
+- Local tests passed: 47 across six files, including 40 deterministic simulated innings, persisted score reconciliation, rollback, concurrent admin requests, auth, cycle transition and scheduler behavior.
+- Normal two-second scheduler: nine persisted gaps measured 2,045–2,089 ms, mean 2,068 ms; all were under three seconds. Direct and Vite-proxied health remained exactly `{"status":"ok"}`. API history was ordered.
+- API restart resumed after stored sequence 17 with sequence 18. A controlled accelerated match finished cycle 1, produced a result, created cycle 2 and preserved all 47 balls present at that checkpoint. On the next restart, automatic cycle 2 balls continued from sequence 48.
+- Running HTTP calls to the simulate endpoint returned 401 anonymously, 403 for a fan and 200 for an admin; the admin request persisted a new cycle 2 delivery. No JWT or database credential was printed.
+- Clean `npm ci` passed (491 packages installed). Prisma client generation and migration deployment passed with no pending migration. `npm run lint`, `npm run format:check`, `npm run typecheck`, `npm run test` (47 passed) and `npm run build` all passed after the clean install.
+- Production `npm run start` served exact health 200, demo match list/detail, and `/match/demo` and `/login` SPA routes (200). An unknown API route returned 404. A synthetic signup returned 201, login 200 and `/me` 200; the synthetic user was removed afterward. The production scheduler advanced the stored sequence from 79 to 81 while the app was running.
+- The production homepage was inspected in the browser at 1440×900 and 390×844. Both showed the API-connected indicator and labeled illustrative match previews; neither document overflowed horizontally. The mobile header, bottom navigation and horizontally scrollable fixture strip were visible.
+- Full and production-only `npm audit` both report four high findings in `prisma -> @prisma/config -> deepmerge-ts/effect`. npm proposes Prisma 8.0.1, a major upgrade requiring separate migration work. These CLI/config modules are not invoked by HTTP request handlers; no forced upgrade was made. Docker PostgreSQL and Redis were healthy locally.
+
+### Phase 3 remaining checks and limits
+
+Remote CI has not yet run on this worktree. Prisma 6 CLI advisories remain. The current history API returns all newer records without pagination, and multi-instance scheduler leader election is not implemented. WebSockets and live frontend data integration remain later phases.
+
+### Next action
+
+Review the implementation and local verification results, then explicitly approve the Git checkpoint before any commit or push. Phase 4 WebSocket work can follow that review.

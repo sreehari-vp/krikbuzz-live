@@ -7,7 +7,7 @@ Krikbuzz Live is an original cricket match centre for Accio Full Stack Developer
 ## Stack and conventions
 
 - npm workspaces: React + strict TypeScript + Vite + Tailwind + React Router in `apps/web`; Express + strict TypeScript + Zod + Pino in `apps/api`; shared contracts in `packages/shared`.
-- PostgreSQL and Prisma are the future persistence foundation; Redis is reserved for future event distribution. Docker Compose is local infrastructure.
+- PostgreSQL and Prisma persist users, cricket matches, innings, deliveries and statistics. Redis is reserved for future event distribution. Docker Compose is local infrastructure.
 - Keep application construction separate from network startup. Validate external input at boundaries, use typed contracts, accessible semantic HTML and design tokens.
 - Keep secrets on the server. Never add real credentials or expose them through Vite variables. Do not log credentials or sensitive request data.
 - Use clear JSON error responses. Do not expose production stack traces. Avoid fake success responses for planned features.
@@ -15,11 +15,11 @@ Krikbuzz Live is an original cricket match centre for Accio Full Stack Developer
 
 ## Stable API contract
 
-`GET /api/health`; `POST /api/auth/signup` body `{ email, password, name }`; `POST /api/auth/login` body `{ email, password }`; `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>`; `WS /ws?matchId=<id>&since=<seq>`; `POST /api/matches/:id/predictions` body `{ innings, over, bucket }`; `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` body `{ text }`; `POST /api/matches/:id/ask` body `{ question }`; `POST /api/matches/:id/simulate` (admin only). Auth returns `{ token, user }`; protected requests use Bearer tokens; ball history returns `{ balls: [...] }`; WS ball messages carry `type: "ball"` and increasing integer `seq`; buckets are exactly `0-5`, `6-10`, `11+`; Ask returns `{ answer: "..." }`; abusive chat returns 422. Only health is implemented during Phase 1.
+`GET /api/health`; `POST /api/auth/signup` body `{ email, password, name }`; `POST /api/auth/login` body `{ email, password }`; `GET /api/matches`; `GET /api/matches/:id/balls?since=<seq>`; `WS /ws?matchId=<id>&since=<seq>`; `POST /api/matches/:id/predictions` body `{ innings, over, bucket }`; `GET /api/matches/:id/leaderboard`; `POST /api/matches/:id/chat` body `{ text }`; `POST /api/matches/:id/ask` body `{ question }`; `POST /api/matches/:id/simulate` (admin only). Auth returns `{ token, user }`; protected requests use Bearer tokens; ball history returns `{ balls: [...] }`; future WS ball messages carry `type: "ball"` and increasing integer `seq`; buckets are exactly `0-5`, `6-10`, `11+`; Ask returns `{ answer: "..." }`; abusive chat returns 422. Health and auth are implemented; Phase 3 adds the match REST APIs and admin simulation control. WebSocket, predictions, chat and AI remain planned.
 
 ## Phase boundaries
 
-Do not implement later phase features unless explicitly asked. Current phase is in `PROGRESS.md`. The homepage match details are illustrative and must not be described as live. Routes for future capabilities must remain clearly labeled placeholders until implemented.
+Do not implement later phase features unless explicitly asked. Current phase is in `PROGRESS.md`. The homepage match details are illustrative and must not be described as live, even though the backend now simulates a persistent demo match. Routes for future capabilities must remain clearly labeled placeholders until implemented.
 
 ## Quality and documentation
 

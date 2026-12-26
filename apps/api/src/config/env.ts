@@ -27,6 +27,13 @@ const envSchema = z.object({
   API_BODY_LIMIT: z.string().default("100kb"),
   DATABASE_URL: z.string().url().optional(),
   JWT_SECRET: z.string().min(32).optional(),
+  SIMULATION_ENABLED: z.enum(["true", "false"]).default("true"),
+  SIMULATION_INTERVAL_MS: z.coerce
+    .number()
+    .int()
+    .min(50)
+    .max(3000)
+    .default(2000),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

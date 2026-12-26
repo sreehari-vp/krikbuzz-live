@@ -7,6 +7,7 @@ import pino from "pino";
 import { pinoHttp } from "pino-http";
 import { config, type AppConfig } from "./config/env.js";
 import { authRoutes } from "./routes/auth.js";
+import { matchRoutes } from "./cricket/routes.js";
 
 const logger = pino({
   level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -32,6 +33,7 @@ export function createApp(appConfig: AppConfig = config) {
 
   app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
   app.use("/api/auth", authRoutes(appConfig));
+  app.use("/api/matches", matchRoutes(appConfig));
 
   app.use("/api", (_req, res) =>
     res

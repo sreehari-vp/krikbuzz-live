@@ -6,14 +6,15 @@
 flowchart LR
   Browser[React + TypeScript SPA] -->|/api via Vite proxy| API[Express API]
   API --> Health[GET /api/health]
-  API -->|authentication| DB[(PostgreSQL via Prisma)]
+  API -->|authentication and cricket transactions| DB[(PostgreSQL via Prisma)]
+  Scheduler[Demo scheduler] -->|one delivery per tick| API
   API -. Phase 4+ .-> Redis[(Redis)]
   Browser -. reserved future channel .-> WS[/ws WebSocket/]
   Shared[Shared TypeScript contracts] -. imported by .-> Browser
   Shared -. imported by .-> API
 ```
 
-The web and API are separate npm workspaces with independent build configurations and responsibilities. The `shared` package exports health, error, and public authentication contracts, plus the stable demo match ID. In development, Vite forwards `/api` to port 4000. In production, Express serves `apps/web/dist` and retains API routing on one origin. The backend health endpoint has no database dependency.
+The web and API are separate npm workspaces with independent build configurations and responsibilities. The `shared` package exports health, error, authentication and canonical cricket event contracts, plus the stable demo match ID. In development, Vite forwards `/api` to port 4000. In production, Express serves `apps/web/dist` and retains API routing on one origin. The backend health endpoint has no database dependency. The frontend match desk still displays illustrative fixtures; it does not read the new live API until Phase 5.
 
 ## Phase 2 authentication
 
@@ -34,6 +35,57 @@ sequenceDiagram
 
 The `User` table has UUID id, unique normalized email, display name, salted password hash, FAN/ADMIN role, and creation/update timestamps. Public responses map the internal role enum to lowercase values and exclude the password hash. The PostgreSQL unique index resolves concurrent signup races. Authentication middleware checks the JWT and loads the user for every protected request. Authorization middleware checks that database role and returns 401 for missing identity or 403 for insufficient privilege. The admin-check route verifies this boundary without implementing a simulator.
 
+## Phase 3 persistent cricket engine
+
+```mermaid
+erDiagram
+  Team ||--o{ Player : owns
+  Team ||--o{ Match : plays
+  Match ||--o{ MatchCycle : preserves
+  MatchCycle ||--|{ Innings : contains
+  Innings ||--o{ Ball : records
+  Innings ||--o{ BatterInningsStats : projects
+  Innings ||--o{ BowlerInningsStats : projects
+  Player ||--o{ Ball : participates
+  Player ||--o{ BatterInningsStats : bats
+  Player ||--o{ BowlerInningsStats : bowls
+```
+
+`Team` and `Player` store the two fictional XIs and skills. `Match` keeps the stable public ID `demo`, current cycle/innings, and the last global sequence. `MatchCycle` preserves each game's toss, batting-first team and final result. `Innings` stores the current legal-ball count, score, active players, target, free-hit flag and partnership. `Ball` is an immutable delivery fact with post-delivery score snapshot; `(matchId, seq)` is unique and indexed. Batter and bowler stats are transactionally updated projections for fast scorecards. The initial auth migration is unchanged; the Phase 3 migration only adds cricket tables, indexes, foreign keys and counter checks.
+
+```mermaid
+sequenceDiagram
+  participant Timer as Scheduler or admin route
+  participant Service as Simulation service
+  participant Rules as Pure rules engine
+  participant DB as PostgreSQL
+  participant Events as In-process publisher
+  Timer->>Service: simulateOne(matchId)
+  Service->>DB: Begin serializable transaction; advisory lock
+  Service->>DB: Read current match, innings, players, statistics
+  Service->>Rules: choose weighted outcome; apply delivery
+  Rules-->>Service: next state and delivery facts
+  Service->>DB: Insert Ball; update stats, innings, cycle and seq
+  DB-->>Service: Commit
+  Service->>Events: Publish canonical ball event
+```
+
+The outcome chooser in `cricket/outcomes.ts` uses injected randomness and weights for batter/bowler skill, powerplay, middle/death overs, aggression and chase pressure. It is an understandable fictional simulator, not a calibrated prediction model. The pure `cricket/rules.ts` applies legal-ball counting, extras, strike rotation, dismissals, free hits, bowling limits and result rules independently of PostgreSQL. Wides and no-balls add one extra and do not consume a legal ball. A no-ball can also credit batter runs. Bowled, caught and LBW count for the bowler; the supported striker run-out does not. Byes, leg-byes, complex run-outs and super overs are outside this phase.
+
+```mermaid
+stateDiagram-v2
+  [*] --> FirstInnings
+  FirstInnings --> SecondInnings: 120 legal balls, 10 wickets or other completion
+  SecondInnings --> CompletedCycle: target reached, 120 legal balls or 10 wickets
+  CompletedCycle --> FirstInnings: create next cycle immediately
+```
+
+The first innings target becomes its score plus one. The chase stops as soon as the target is reached. A completed cycle keeps both innings, every ball and the result. The next cycle is created in the same transaction as the final ball, while `Match.latestSeq` continues increasing. Future predictions must key on `(matchId, cycle, innings, over)` so repeated demo cycles cannot collide. `over` in a ball event is zero-based; `ball` is the next legal position 1–6 and repeats after an illegal delivery. `score.overs` is display notation derived from an integer legal-ball count, never a decimal quantity used for arithmetic.
+
+The server's `DemoScheduler` starts automatically outside tests at a default 2,000 ms interval, schedules the next tick only after the previous one settles, backs off after failures, and stops before database disconnect. It seeds the demo if missing and recovers the persisted score after restart. One process queues manual and automatic requests by match. A PostgreSQL transaction advisory lock serializes match writers across connections; serializable transactions have bounded conflict retries, and the unique match/sequence index is a final guard. This protects stored state, but multiple API replicas would each start a scheduler: leader election or a shared job coordinator remains a Phase 10 scaling task. The in-process event publisher runs only after commit; PostgreSQL history remains the durable recovery source if a process dies before publication.
+
+`GET /api/matches` returns `{ matches: [...] }`, `GET /api/matches/:id` returns `{ match }`, and `GET /api/matches/:id/balls?since=<seq>` returns exactly `{ balls: [...] }` with all events strictly after `since` in ascending order. `POST /api/matches/:id/simulate` is a bodyless admin-only one-delivery command returning `{ ball }`. Unknown matches return 404 and invalid `since` values return 400. A match detail contains current-cycle innings and scorecards, recent balls, fall of wickets, partnership, target and rates. Rates use legal balls, with `null` for undefined zero-denominator values. History is retained without deletion; at a two-second interval one demo can create up to roughly 43,200 ball rows a day. The unbounded REST history response will need explicit chunking for large replay consumers in Phase 4.
+
 ## Implemented choices
 
 - Root npm workspaces coordinate install, scripts and shared dependency linking.
@@ -42,14 +94,12 @@ The `User` table has UUID id, unique normalized email, display name, salted pass
 - Zod validates phase-required environment settings at startup. Future secrets are optional.
 - Helmet sets standard response security headers. CORS permits configured origins; credentials are disabled. Pino HTTP logs method/path and status while redacting authorization and cookie headers.
 - JSON input is limited to 100kb by default. JSON errors are consistently shaped as `{ error: { code, message } }`; internal errors get generic client text.
-- PostgreSQL 16 and Redis 7 are local Compose services with named volumes and health checks. Prisma 6 manages the User model and its initial migration. Redis is reserved for later phases.
+- PostgreSQL 16 and Redis 7 are local Compose services with named volumes and health checks. Prisma 6 manages User and cricket models with two additive migrations. Redis is reserved for later phases.
 - Design tokens use semantic CSS variables, which Tailwind exposes as named colors. The light theme overrides those variables.
 
 ## Planned data and delivery architecture
 
-`User` is implemented. Future entities are `Match`, `Delivery`, `Prediction`, and `ChatMessage`. A match owns ordered deliveries; a user owns predictions and chat messages; a prediction references a match and user. Exact fields, constraints, and indexes for those future entities remain undecided.
-
-The simulator will validate a control command, append one immutable delivery with an increasing match-local sequence, and derive the current scoreboard from persisted delivery events. A database transaction will protect event sequence allocation and dependent state.
+`User`, `Match`, `MatchCycle`, `Innings`, `Ball`, `Team`, `Player` and scorecard projections are implemented. Future entities include `Prediction` and `ChatMessage`. A user will own predictions and chat messages; a prediction will reference a match and cycle. Their exact fields and constraints remain undecided.
 
 Clients reconnect to `/ws?matchId=<id>&since=<seq>`. The service replays persisted events with `seq` greater than the supplied cursor before joining live broadcast, with an ordering boundary that avoids a replay/live gap. Delivery messages use `{ "type": "ball", "seq": <increasing integer>, ... }`. Redis Pub/Sub is planned to fan out match events across API instances; PostgreSQL remains the durable event source.
 
@@ -59,33 +109,35 @@ AI answers will be grounded in current match state and selected delivery history
 
 ## Security and scaling
 
-Phase 2 hashes passwords with salted asynchronous scrypt, validates auth bodies, limits auth attempts per IP, verifies JWT signatures and current database roles, and redacts sensitive headers from request logs. JWT secrets remain server-only. The auth rate limiter is in memory, so horizontal API replicas will need a shared rate-limit store. Same-origin deployment simplifies browser CORS; configured CORS remains restrictive for development. Future replicas can share PostgreSQL persistence and Redis event fanout. Sticky sessions are not a substitute for cross-instance message distribution.
+Phase 2 hashes passwords with salted asynchronous scrypt, validates auth bodies, limits auth attempts per IP, verifies JWT signatures and current database roles, and redacts sensitive headers from request logs. Phase 3 validates cricket route inputs, checks admin role on manual simulation, uses database constraints and transactions, and exposes no secrets in ball events. JWT secrets remain server-only. The auth rate limiter is in memory, so horizontal API replicas will need a shared rate-limit store. Same-origin deployment simplifies browser CORS; configured CORS remains restrictive for development. Future replicas can share PostgreSQL persistence and Redis event fanout. Sticky sessions are not a substitute for cross-instance message distribution.
 
 ## Trade-offs
 
-Express is intentionally small and familiar for a solo developer walkthrough. A single API serves static production assets to support one public URL, at the cost of tying frontend static delivery to API deployment. Only the User model exists now, avoiding speculative cricket schema. Health checks report process availability only, not dependency readiness, so they remain available when infrastructure is down. Session storage restores login in one browser tab, but browser-accessible tokens carry XSS risk; client logout clears local state without revoking an issued JWT before its 12-hour expiry.
+Express is intentionally small and familiar for a solo developer walkthrough. A single API serves static production assets to support one public URL, at the cost of tying frontend static delivery to API deployment. The cricket schema stores both immutable ball facts and current score/stat projections so each tick and scorecard avoid scanning all historical balls. Health checks report process availability only, not dependency readiness, so they remain available when infrastructure is down. Session storage restores login in one browser tab, but browser-accessible tokens carry XSS risk; client logout clears local state without revoking an issued JWT before its 12-hour expiry.
 
 ## Mandatory API contract
 
-The routes below are the stable competition contract. Health and signup/login are implemented as of Phase 2. Other competition routes remain planned; clients receive a real not-found response until implemented.
+The routes below are the stable competition contract. Health, signup/login and the match REST routes are implemented through Phase 3. Other competition routes remain planned; clients receive a real not-found response until implemented.
 
-| Method | Path                                 | Phase 2 status / contract                                                       |
+| Method | Path                                 | Phase 3 status / contract                                                       |
 | ------ | ------------------------------------ | ------------------------------------------------------------------------------- |
 | GET    | `/api/health`                        | Implemented; exact body `{ "status": "ok" }`                                    |
 | POST   | `/api/auth/signup`                   | Implemented; body `{ email, password, name }`; 201 `{ token, user }`            |
 | POST   | `/api/auth/login`                    | Implemented; body `{ email, password }`; 200 `{ token, user }`                  |
-| GET    | `/api/matches`                       | Planned                                                                         |
-| GET    | `/api/matches/:id/balls?since=<seq>` | Planned; history `{ balls: [...] }`                                             |
+| GET    | `/api/matches`                       | Implemented; `{ matches: [...] }`                                               |
+| GET    | `/api/matches/:id/balls?since=<seq>` | Implemented; history `{ balls: [...] }`                                         |
 | WS     | `/ws?matchId=<id>&since=<seq>`       | Planned; delivery message has `type: "ball"` and increasing integer `seq`       |
 | POST   | `/api/matches/:id/predictions`       | Planned; body `{ innings, over, bucket }`; buckets exactly `0-5`, `6-10`, `11+` |
 | GET    | `/api/matches/:id/leaderboard`       | Planned                                                                         |
 | POST   | `/api/matches/:id/chat`              | Planned; body `{ text }`; abusive messages return HTTP 422                      |
 | POST   | `/api/matches/:id/ask`               | Planned; body `{ question }`; response `{ answer: "..." }`                      |
-| POST   | `/api/matches/:id/simulate`          | Planned; admin only                                                             |
+| POST   | `/api/matches/:id/simulate`          | Implemented; admin only, one delivery, `{ ball }`                               |
 
 Protected requests use `Authorization: Bearer <token>`. The permanent demo match ID is `demo`.
 
 Phase 2 also implements `GET /api/auth/me` returning `{ user }` for a valid Bearer token and `GET /api/auth/admin-check` returning 204 for admins, 403 for fans. The latter verifies role middleware without adding simulator behavior.
+
+Phase 3 also implements `GET /api/matches/:id` returning `{ match }` for detailed current state. The `WS /ws` contract is still planned; no WebSocket server is started in this phase.
 
 ## Frontend design direction
 
