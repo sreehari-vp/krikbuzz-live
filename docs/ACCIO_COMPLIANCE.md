@@ -51,23 +51,23 @@
 
 ## 6. AI-Powered Features (18 points)
 
-| Requirement                            | Implementation                                            | Endpoint / Contract                                 | Evidence                                                                                                                 | Status              |
-| -------------------------------------- | --------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ------------------- |
-| Grounded Ask the Match                 | `apps/api/src/ai/{context,ask,routes}.ts`                 | `POST /api/matches/:id/ask` → `{ answer, ... }`     | `ai-intelligence.test.ts` (5/5), Phase 8 live Gemini verified; live `score` factual fallback `asOfSeq: 2628`             | Verified            |
-| Prompt-injection & secret-leak guard   | Pre-provider regex block + Zod `referencedFactIds` check  | `POST /api/matches/:id/ask`                         | Live injection request returned `200`, `source: "refusal"`, zero API keys leaked, `0` Gemini calls                       | Verified            |
-| Completed-innings summaries            | `apps/api/src/ai/summary.ts` (idempotent, 3 highlights)   | `GET /api/matches/:id/innings/:innings/summary`     | `ai-intelligence.test.ts` + Phase 8 live Gemini verified                                                                 | Verified            |
-| AI ball-by-ball commentary (free tier) | `apps/api/src/ai/commentary.ts` (`comm-v2` pipe batching) | `GET /api/matches/:id/commentary` + WS `commentary` | Immediate deterministic `Factual` commentary always works; AI covers **~1.9%** of 24/7 `2 s` play on free-tier `RPD=200` | Partially compliant |
+| Requirement                            | Implementation                                            | Endpoint / Contract                                 | Evidence                                                                                                      | Status              |
+| -------------------------------------- | --------------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | ------------------- |
+| Grounded Ask the Match                 | `apps/api/src/ai/{context,ask,routes}.ts`                 | `POST /api/matches/:id/ask` → `{ answer, ... }`     | `ai-intelligence.test.ts` (5/5), Phase 8 live Gemini verified; live `score` factual fallback `asOfSeq: 2628`  | Verified            |
+| Prompt-injection & secret-leak guard   | Pre-provider regex block + Zod `referencedFactIds` check  | `POST /api/matches/:id/ask`                         | Live injection request returned `200`, `source: "refusal"`, zero API keys leaked, `0` Gemini calls            | Verified            |
+| Completed-innings summaries            | `apps/api/src/ai/summary.ts` (idempotent, 3 highlights)   | `GET /api/matches/:id/innings/:innings/summary`     | `ai-intelligence.test.ts` + Phase 8 live Gemini verified                                                      | Verified            |
+| AI ball-by-ball commentary (free tier) | `apps/api/src/ai/commentary.ts` (`comm-v2` pipe batching) | `GET /api/matches/:id/commentary` + WS `commentary` | Cloud verified `ai: 4`, `factual: 11` in latest 15; free tier covers **~1.9%** of 24/7 `2 s` play (`RPD=200`) | Partially compliant |
 
 ## 7. Engineering Quality (15 points)
 
-| Requirement                       | Evidence                                                                                                                          | Status                             |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| Exact `GET /api/health` contract  | Returns exact `{"status":"ok"}` (`200`) on both single and distributed instances                                                  | Verified                           |
-| Clean install, lint, types, build | `npm ci` (512 pkgs), `db:generate`, `db:migrate:deploy` (6), `lint` (0/0), `format:check`, `typecheck`, `test` (132/132), `build` | Verified                           |
-| Security & secret hygiene         | Helmet headers, `x-powered-by` off, 100% parameterized Prisma SQL, 0 tracked secrets, 0 secrets in web bundle/`sw.js`             | Verified                           |
-| Dependency advisories             | 4 pre-existing high advisories in `prisma@6.19.3 -> @prisma/config@6.19.3 -> deepmerge-ts@7.1.5 / effect@3.21.0` (CLI chain)      | Implemented but not fully verified |
-| GitHub Actions CI                 | Node 22 + PostgreSQL 16 + Redis 7 + healthchecks + `AI_PROVIDER: disabled`; remote run confirmation after push                    | Pending deployment verification    |
-| Live cloud URL                    | Scheduled for Phase 12                                                                                                            | Pending deployment verification    |
+| Requirement                       | Evidence                                                                                                                                                                 | Status                             |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| Exact `GET /api/health` contract  | Returns exact `{"status":"ok"}` (`200`) on both single and distributed instances                                                                                         | Verified                           |
+| Clean install, lint, types, build | `npm ci` (512 pkgs), `db:generate`, `db:migrate:deploy` (6), `lint` (0/0), `format:check`, `typecheck`, `test` (132/132), `build`                                        | Verified                           |
+| Security & secret hygiene         | Helmet headers, `x-powered-by` off, 100% parameterized Prisma SQL, 0 tracked secrets, 0 secrets in web bundle/`sw.js`                                                    | Verified                           |
+| Dependency advisories             | 4 pre-existing high advisories in `prisma@6.19.3 -> @prisma/config@6.19.3 -> deepmerge-ts@7.1.5 / effect@3.21.0` (CLI chain)                                             | Implemented but not fully verified |
+| GitHub Actions CI                 | Node 22 + PostgreSQL 16 + Redis 7 + healthchecks + `AI_PROVIDER: disabled`; remote run confirmation after push                                                           | Pending deployment verification    |
+| Live cloud URL                    | Live at https://krikbuzz-live-eohu.onrender.com (Render Singapore + Supabase Tokyo; `REDIS_ENABLED=false`, 50-client WSS **1,000/1,000**, mean cloud cadence `3,289 ms`) | Verified                           |
 
 ## 8. Optional Bonus Features (up to 30 additional points)
 

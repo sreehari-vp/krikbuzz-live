@@ -13,7 +13,7 @@
 | 9     | Analytics and UI polish     | Complete (committed as `87ad2a4`)                         |
 | 10    | Bonus features and scaling  | Complete (committed as `e783f78`; CI Redis fix `a1c442a`) |
 | 11    | Testing and security audit  | Complete (committed as `aac5fe7`)                         |
-| 12    | Deployment and walkthrough  | Phase 12.1 prepared locally (cloud deploy pending)        |
+| 12    | Deployment and walkthrough  | Complete (live at `krikbuzz-live-eohu.onrender.com`)      |
 
 ## Verification completed on 2026-12-24
 
@@ -195,3 +195,13 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - Clean worktree started at `aac5fe7`. Updated `apps/api/src/server.ts` to bind explicitly to `0.0.0.0` (respecting Render `PORT`).
 - Created `render.yaml` Blueprint (single free Node.js 22 web service, `npm ci --include=dev && npm run build`, `node apps/api/dist/production.js`, `/api/health`, `REDIS_ENABLED=false` default, `sync: false` for secrets, no auto-created paid DB/Redis).
 - Created `docs/DEPLOYMENT.md` covering Supabase Session Pooler (`port 5432`, IPv4, `?sslmode=require&connection_limit=5`, no `DIRECT_URL` required), one-time `db:migrate:deploy`, safe demo seeding (never `db:seed` in production), full env-var table, Upstash `rediss://` compatibility + ~`130k–175k` cmd/day estimate, measured PostgreSQL storage growth (`Ball` ~`455 B/row`, `BallCommentary` ~`704 B/row`, 24/7 ~`22–52 MB/day`), free Render sleep/cold-start risk, post-deploy verification, and troubleshooting.
+
+## Phase 12.3 Supabase initialization & Phase 12.5 cloud verification · 2026-12-27
+
+- **Supabase Tokyo (PG 17.12, Session Pooler `5432`):** All 6 committed Prisma migrations applied cleanly (`Database schema is up to date!`), `seed-demo.ts` verified idempotent twice (`demo`, `2` teams, `22` players, `0` users, `11 MB` initial).
+- **Live Render deployment:** https://krikbuzz-live-eohu.onrender.com (commit `f450a00`, Singapore Free Node 22, `REDIS_ENABLED=false`).
+- **Endpoint/auth/RBAC:** Exact `GET /api/health` (`{"status":"ok"}`, `813 ms`), SPA routes `200`, API `404`, analytics `141 === 141`, commentary (`ai: 4`, `factual: 11`). Created disposable fan `Accio Evaluator` (credentials in Git-ignored `.env.evaluator.local`); signup `201`, login `200`, wrong password `401`, `/me` `200`, anon/fan `/simulate` `401`/`403`.
+- **Predictions & live AI:** Prediction `201` (Over 17), duplicate `409 DUPLICATE_PREDICTION`, automatic settlement confirmed (`Accio Evaluator` Rank #2, `3` pts adjacent, no email leaks). Safe chat `201` (`2,339 ms`), abusive chat `422` (`1,319 ms`), grounded Ask `200` (`source: "ai"`, `asOfSeq: 104`), prompt-injection refusal `200` (`source: "refusal"`).
+- **Public WSS & 50-client benchmark:** Valid Origin `101`, evil Origin `403`. 50 clients, `20` deliveries (`seq 150–169`), **1,000/1,000**, `0` missing/dup/ooo, `0` errors, reconnect replay `[168, 169]` before `ready`. Latency (clock-clamped): min `0`, mean `25.48`, P95 `0`, P99 `790`, max `2,384 ms` (`99%` ≤ `1 s`). Cross-region cadence: `3,230–3,457 ms` (mean `3,289.05 ms` — Singapore↔Tokyo RTT + `SIMULATION_INTERVAL_MS=2000`; honest finding documented).
+- **Cloud DB stats:** `12 MB`, `149` balls, `148` commentaries, `1` summary, `2` predictions, `2` chats, `2` users, `40` Gemini calls (`10,670` tokens, `$0.00`).
+- **Remaining manual note:** Automated Chrome inspection remains blocked (`DevToolsActivePort` missing); developer already manually confirmed live website and Voice Ask. Ready for final Accio submission after developer review.

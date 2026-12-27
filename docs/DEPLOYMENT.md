@@ -162,6 +162,13 @@ Every variable below is validated directly by `apps/api/src/config/env.ts` (zero
 
 ---
 
+## H. Actual production deployment (2026-12-27)
+
+- **Live URL:** https://krikbuzz-live-eohu.onrender.com
+- **Infrastructure:** Render Free Node.js 22 (Singapore) + Supabase PostgreSQL 17.12 Session Pooler `port 5432` (Tokyo) + free-tier Gemini (`gemini-3.5-flash-lite`) + single-instance mode (`REDIS_ENABLED=false`).
+- **Observed cloud cadence:** `3,230–3,457 ms` (mean `3,289.05 ms`) with `SIMULATION_INTERVAL_MS=2000` because each cross-region Render Singapore ↔ Supabase Tokyo transaction takes `~1.2–1.4 s` RTT before the interval timer starts. Setting `SIMULATION_INTERVAL_MS=1200`–`1500` on Render brings cloud cadence under `3,000 ms`.
+- **Observed initial production DB size:** `12 MB` at `149` balls, `148` commentaries, `1` summary, `2` predictions, `2` chats, `2` users.
+
 ## G. Troubleshooting
 
 | Symptom                           | Likely cause & fix                                                                      |

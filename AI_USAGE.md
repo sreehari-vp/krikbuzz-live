@@ -106,3 +106,9 @@ Codex inspected npm workspace metadata, TypeScript settings, CI order, and gener
 
 - **Tool:** Google Antigravity (Gemini Helium), starting from clean Phase 11 commit `aac5fe7`.
 - **Assistance and files:** Updated `apps/api/src/server.ts` (explicit `0.0.0.0` bind); created `render.yaml` and `docs/DEPLOYMENT.md`; measured local PostgreSQL relation sizes read-only (`p12-db-size.mjs`); updated `PROGRESS.md` and this log. No cloud resources created, no real secrets entered, no paid AI calls made, and no commit or push performed.
+
+## Phase 12.3 Supabase initialization & Phase 12.5 cloud verification · 2026-12-27
+
+- **Tool:** Google Antigravity (Gemini Helium), plus manual developer Supabase/Render setup and live browser confirmation.
+- **Checks actually executed:** Applied all 6 Prisma migrations cleanly to Supabase Tokyo (PG `17.12`, Session Pooler `5432`), verified `seed-demo.ts` idempotency twice, ran live production verification against https://krikbuzz-live-eohu.onrender.com (HTTP/SPA/404, auth/RBAC, disposable `Accio Evaluator` fan account saved to Git-ignored `.env.evaluator.local`, predictions + `409` duplicate + automatic settlement, safe chat `201` / abusive `422`, grounded Ask `200 source="ai"`, injection refusal, WSS Origin `101`/`403`, 50-client public WSS benchmark **1,000/1,000**, reconnect replay `[168, 169]`, read-only Supabase DB stats `12 MB`). Total recorded production Gemini usage: `40` requests, `10,670` tokens, `$0.00` (free tier).
+- **Documentation updated:** `README.md`, `PROGRESS.md`, `AI_USAGE.md`, `docs/ACCIO_COMPLIANCE.md`, `docs/DEPLOYMENT.md`. No commit or push performed.

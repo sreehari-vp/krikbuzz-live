@@ -2,7 +2,11 @@
 
 **Every Ball. Every Fan. Live.**
 
-Krikbuzz Live is an original cricket match centre being built for Accio Full Stack Developer Round 2. The approved match-first interface now shows the persistent, continuously cycling T20 demo match from PostgreSQL and updates through the public WebSocket stream. Authentication remains PostgreSQL-backed.
+Krikbuzz Live is an original cricket match centre built for Accio Full Stack Developer Round 2. The approved match-first interface streams the persistent, continuously cycling T20 demo match from PostgreSQL over WebSockets.
+
+- **Live deployment (single-instance, `REDIS_ENABLED=false`):** https://krikbuzz-live-eohu.onrender.com
+- **Repository:** https://github.com/sreehari-vp/krikbuzz-live
+- **Evaluator fan account:** Provisioned via `/signup` as `Accio Evaluator` (`fan` role only, no admin access). Credentials are stored locally in Git-ignored `.env.evaluator.local` pending developer review before publishing, or evaluators may register any new fan account directly via `/signup`.
 
 ## Stack
 
@@ -73,6 +77,16 @@ npm run db:seed:demo
 Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation, AI match intelligence (grounded Ask the Match, compact batched async ball-by-ball commentary with factual fallback, completed innings summaries, and persistent shared free-tier quota management), live deterministic cricket analytics (zero-dependency SVG Manhattan, Worm, Run-rate charts, phase breakdown, scoring distribution, batting/bowling leaders, partnerships, and fall of wickets), optional Redis-backed distributed scaling (two-instance event bus, leader lock + failover, atomic distributed rate limiting, AI quota/job coordination), installable offline scorecard PWA, Voice Ask the Match (`SpeechRecognition` + optional `speechSynthesis`), and standard VAPID Web Push wicket alerts.
 
 Planned: cloud deployment and final submission video/walkthrough (Phase 12).
+
+### Production deployment verification (2026-12-27)
+
+- **Stack deployed:** Render Free Node.js 22 web service (Singapore) + Supabase PostgreSQL 17.12 Session Pooler (`port 5432`, Tokyo) + Google Gemini free tier (`gemini-3.5-flash-lite`) + single-origin HTTPS/WSS (`REDIS_ENABLED=false` in production; Redis two-instance scaling is verified locally).
+- **Verified endpoints:** `GET /api/health` → exact `{"status":"ok"}` (`200`, `813 ms`), `/`, `/match/demo`, `/predictions`, `/leaderboard` (`200`), unknown `/api/does-not-exist` (`404`), `/api/matches/demo` real state, `/api/matches/demo/analytics` (`141 === 141`), `/api/matches/demo/commentary` (`ai: 4`, `factual: 11`).
+- **Verified live AI:** Safe chat (`201`, `2,339 ms`), abusive chat (`422`, `1,319 ms`), grounded Ask (`200`, `source: "ai"`, `asOfSeq: 104`), prompt-injection refusal (`200`, `source: "refusal"`).
+- **Verified predictions & leaderboard:** Over 17 prediction (`201`), duplicate (`409 DUPLICATE_PREDICTION`), automatic settlement on live cloud leaderboard (`Accio Evaluator` Rank #2, `3` pts adjacent; zero emails/hashes leaked).
+- **Public 50-client WSS benchmark (`wss://krikbuzz-live-eohu.onrender.com/ws`):** `20` deliveries (`seq 150–169`), **1,000/1,000** observations, `0` missing/duplicate/out-of-order, `0` errors, reconnect replay verified (`[168, 169]` before `ready`). Latency (local↔Render clock clamped at `0`): min `0 ms`, mean `25.48 ms`, P95 `0 ms`, P99 `790 ms`, max `2,384 ms` (`99%` ≤ `1 s`).
+- **Observed cloud cadence:** `3,230–3,457 ms` (mean `3,289.05 ms`), slightly above the `3,000 ms` target because `SIMULATION_INTERVAL_MS=2000` runs _after_ each cross-region Render Singapore ↔ Supabase Tokyo transaction (`~1.2–1.4 s` RTT). Lowering `SIMULATION_INTERVAL_MS` to `1200–1500` on Render would bring cadence below `3,000 ms`.
+- **Cloud DB baseline:** `12 MB` (`149` balls, `148` commentaries, `1` summary, `2` predictions, `2` chats, `2` users, `40` Gemini calls / `10,670` tokens / `$0.00`).
 
 ### Known limitations (disclosed)
 
