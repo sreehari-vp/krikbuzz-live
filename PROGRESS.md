@@ -12,8 +12,8 @@
 | 8     | AI match intelligence       | Complete (committed as `fd20b4c`)                         |
 | 9     | Analytics and UI polish     | Complete (committed as `87ad2a4`)                         |
 | 10    | Bonus features and scaling  | Complete (committed as `e783f78`; CI Redis fix `a1c442a`) |
-| 11    | Testing and security audit  | Complete locally (deployment pending Phase 12)            |
-| 12    | Deployment and walkthrough  | Not started                                               |
+| 11    | Testing and security audit  | Complete (committed as `aac5fe7`)                         |
+| 12    | Deployment and walkthrough  | Phase 12.1 prepared locally (cloud deploy pending)        |
 
 ## Verification completed on 2026-12-24
 
@@ -188,4 +188,10 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - Redis outage fail-closed probe (`127.0.0.1:6399`, zero disruption to Docker Redis): `redisReady: false`, `tryAcquire(): false`, `renew(): false`, `rateLimitDecision: { allowed: false, retryAfterSeconds: 5 }` in `8 ms`.
 - Benchmarks: distributed `ws-distributed-load.mjs` (**50 clients** `25+25`, `seq` 2630–2649, **1,000/1,000**, `0` missing/dup/ooo, max **`41 ms`**, max cadence **`2,073 ms`**); real leader failover (`api-1` killed at `seq 2655` → `api-2` leader in **`87 ms`**, next ball in **`1,344 ms`**); single-instance `ws-load.mjs` (**50 clients**, `seq` 2665–2684, **1,000/1,000**, `0` missing/dup/ooo, max **`35 ms`**, max cadence **`2,059 ms`**); `ws-reconnect.mjs` (`3` clients, `15` replayed, `0` errors).
 - Developer-approved status disclosures preserved: Voice Ask manually verified by developer; Offline PWA partial (app shell loads offline, full reload does not restore cached scorecard); Wicket push OS delivery unverified; AI commentary limited by free-tier quota (`~1.9%` theoretical 24/7 coverage); 4 pre-existing high Prisma 6 CLI advisories remain documented.
-- Created `docs/ACCIO_COMPLIANCE.md` and `docs/PHASE_11_WALKTHROUGH.md`. Ready for Phase 12 cloud deployment and submission prep.
+- Created `docs/ACCIO_COMPLIANCE.md` and `docs/PHASE_11_WALKTHROUGH.md`. Phase 11 was committed as `aac5fe7`.
+
+## Phase 12.1 cloud deployment preparation · 2026-12-27
+
+- Clean worktree started at `aac5fe7`. Updated `apps/api/src/server.ts` to bind explicitly to `0.0.0.0` (respecting Render `PORT`).
+- Created `render.yaml` Blueprint (single free Node.js 22 web service, `npm ci --include=dev && npm run build`, `node apps/api/dist/production.js`, `/api/health`, `REDIS_ENABLED=false` default, `sync: false` for secrets, no auto-created paid DB/Redis).
+- Created `docs/DEPLOYMENT.md` covering Supabase Session Pooler (`port 5432`, IPv4, `?sslmode=require&connection_limit=5`, no `DIRECT_URL` required), one-time `db:migrate:deploy`, safe demo seeding (never `db:seed` in production), full env-var table, Upstash `rediss://` compatibility + ~`130k–175k` cmd/day estimate, measured PostgreSQL storage growth (`Ball` ~`455 B/row`, `BallCommentary` ~`704 B/row`, 24/7 ~`22–52 MB/day`), free Render sleep/cold-start risk, post-deploy verification, and troubleshooting.

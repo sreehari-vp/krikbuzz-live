@@ -143,9 +143,9 @@ async function bootstrap() {
     }
   };
 
-  server.listen(config.PORT, () => {
+  server.listen(config.PORT, "0.0.0.0", () => {
     process.stdout.write(
-      `Krikbuzz API (${config.INSTANCE_ID}, mode=${distributed ? "distributed" : "single"}) listening on http://localhost:${config.PORT}\n`,
+      `Krikbuzz API (${config.INSTANCE_ID}, mode=${distributed ? "distributed" : "single"}) listening on http://0.0.0.0:${config.PORT}\n`,
     );
     if (config.NODE_ENV !== "test") {
       stopAiWorkers = aiRuntime.startBackgroundWorkers();

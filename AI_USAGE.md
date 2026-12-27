@@ -101,3 +101,8 @@ Codex inspected npm workspace metadata, TypeScript settings, CI order, and gener
 - **Assistance and files:** Tightened `matchIdSchema` in `apps/api/src/predictions/routes.ts`; cleaned duplicate `REDIS_URL` and stale comment in `.env.example`; created `docs/ACCIO_COMPLIANCE.md` and `docs/PHASE_11_WALKTHROUGH.md`; updated `AGENTS.md`, `README.md`, `PROGRESS.md`, and this log.
 - **Actual checks:** Static security/secret scans (`0` real secrets in tracked files, Git history, or built web bundle/`sw.js`), clean `npm ci` (512 pkgs), `db:generate`, `db:migrate:deploy` (`6` migrations), `db:seed:demo`, `lint` (`0`/`0`), `format:check`, `typecheck`, `test` (**24 files, 132/132 passed**), `build`, `git diff --check`, live two-instance HTTP/security/contract audit (`0` Gemini calls), Redis outage fail-closed probe (`8 ms`), distributed 50-client benchmark (**1,000/1,000**, max **`41 ms`**), real failover (`87 ms` / `1,344 ms`), single-instance 50-client benchmark (**1,000/1,000**, max **`35 ms`**), and `ws-reconnect.mjs` (`15` replayed, `0` errors). `npm audit --omit=dev` confirms the 4 pre-existing high Prisma 6 CLI-chain advisories.
 - **No commit or push performed.**
+
+## Phase 12.1 cloud deployment preparation · 2026-12-27
+
+- **Tool:** Google Antigravity (Gemini Helium), starting from clean Phase 11 commit `aac5fe7`.
+- **Assistance and files:** Updated `apps/api/src/server.ts` (explicit `0.0.0.0` bind); created `render.yaml` and `docs/DEPLOYMENT.md`; measured local PostgreSQL relation sizes read-only (`p12-db-size.mjs`); updated `PROGRESS.md` and this log. No cloud resources created, no real secrets entered, no paid AI calls made, and no commit or push performed.
