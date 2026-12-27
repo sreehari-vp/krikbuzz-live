@@ -3,6 +3,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppConfig } from "../config/env.js";
 import { authenticate, requireRole } from "../routes/auth.js";
+import { getMatchAnalytics } from "./analytics.js";
 import { getBallHistory, getMatchDetail, listMatches } from "./read.js";
 import { MatchNotFound, simulateOne } from "./service.js";
 
@@ -16,6 +17,18 @@ const historyQuery = z.strictObject({
     .refine(Number.isSafeInteger),
 });
 const emptyBody = z.strictObject({});
+const analyticsQuery = z.strictObject({
+  cycle: z
+    .string()
+    .regex(/^[1-9]\d*$/)
+    .optional()
+    .transform((value) => (value ? Number(value) : undefined))
+    .refine((value) => value === undefined || Number.isSafeInteger(value)),
+  innings: z
+    .enum(["1", "2"])
+    .optional()
+    .transform((v) => (v ? Number(v) : undefined)),
+});
 const error = (code: string, message: string) => ({ error: { code, message } });
 
 export function matchRoutes(config: AppConfig) {
@@ -41,6 +54,32 @@ export function matchRoutes(config: AppConfig) {
     } catch (cause) {
       if (cause instanceof MatchNotFound) {
         res.status(404).json(error("NOT_FOUND", "Match not found."));
+      } else next(cause);
+    }
+  });
+  router.get("/:id/analytics", async (req, res, next) => {
+    const id = matchIdSchema.safeParse(req.params.id);
+    const query = analyticsQuery.safeParse(req.query);
+    if (!id.success || !query.success) {
+      res
+        .status(400)
+        .json(error("VALIDATION_ERROR", "Invalid analytics request."));
+      return;
+    }
+    try {
+      res.json(
+        await getMatchAnalytics(id.data, {
+          ...(query.data.cycle !== undefined
+            ? { cycle: query.data.cycle }
+            : {}),
+          ...(query.data.innings !== undefined
+            ? { innings: query.data.innings }
+            : {}),
+        }),
+      );
+    } catch (cause) {
+      if (cause instanceof MatchNotFound) {
+        res.status(404).json(error("NOT_FOUND", "Match or cycle not found."));
       } else next(cause);
     }
   });

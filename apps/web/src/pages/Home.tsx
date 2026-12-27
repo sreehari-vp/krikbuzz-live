@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { MatchAnalytics } from "../components/analytics/MatchAnalytics";
 import { AskMatchPanel } from "../components/cricket/AskMatchPanel";
 import { ChatPanel } from "../components/cricket/ChatPanel";
 import { CommentaryPanel } from "../components/cricket/CommentaryPanel";
@@ -371,10 +372,11 @@ export function MatchCentre({
           <CommentaryPanel match={match} liveEvents={liveCommentary} />
         )}
         {tab === "Analytics" && (
-          <>
-            <h3>Analytics</h3>
-            <p>Match analytics arrive in Phase 9.</p>
-          </>
+          <MatchAnalytics
+            match={match}
+            connection={connection}
+            active={tab === "Analytics"}
+          />
         )}
         {tab === "Chat" &&
           (chat ? (

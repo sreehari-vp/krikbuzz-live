@@ -49,7 +49,15 @@ export function LeaderboardSidebarCard({
                   key={entry.userId}
                   className={isMe ? "lb-row lb-me" : "lb-row"}
                 >
-                  <span className="lb-rank">#{entry.rank}</span>
+                  <span
+                    className={
+                      entry.rank <= 3
+                        ? `lb-rank lb-rank-${entry.rank}`
+                        : "lb-rank"
+                    }
+                  >
+                    #{entry.rank}
+                  </span>
                   <span className="lb-name">
                     {entry.name}
                     {isMe && <small> (you)</small>}
@@ -105,7 +113,17 @@ export function LeaderboardTable({
             const isMe = currentUserId === entry.userId;
             return (
               <tr key={entry.userId} className={isMe ? "lb-me-row" : undefined}>
-                <td>#{entry.rank}</td>
+                <td>
+                  <span
+                    className={
+                      entry.rank <= 3
+                        ? `lb-rank lb-rank-${entry.rank}`
+                        : "lb-rank"
+                    }
+                  >
+                    #{entry.rank}
+                  </span>
+                </td>
                 <td>
                   {entry.name}
                   {isMe && <small> (you)</small>}

@@ -1,19 +1,19 @@
 # Phase progress
 
-| Phase | Name                        | Status                                                  |
-| ----- | --------------------------- | ------------------------------------------------------- |
-| 1     | Project foundation          | Complete; Docker services now verified healthy          |
-| 2     | Database and authentication | Complete locally; remote CI unverified                  |
-| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                  |
-| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                  |
-| 5     | Live match frontend         | Complete (committed as `4d4556d`)                       |
-| 6     | Predictions and leaderboard | Complete (committed as `e359351`)                       |
-| 7     | Fan chat                    | Complete (committed as `cf77a22`)                       |
-| 8     | AI match intelligence       | Complete locally (live Gemini verified; Chrome pending) |
-| 9     | Analytics and UI polish     | Not started                                             |
-| 10    | Bonus features and scaling  | Not started                                             |
-| 11    | Testing and security audit  | Not started                                             |
-| 12    | Deployment and walkthrough  | Not started                                             |
+| Phase | Name                        | Status                                         |
+| ----- | --------------------------- | ---------------------------------------------- |
+| 1     | Project foundation          | Complete; Docker services now verified healthy |
+| 2     | Database and authentication | Complete locally; remote CI unverified         |
+| 3     | Cricket simulation engine   | Complete locally; remote CI unverified         |
+| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified         |
+| 5     | Live match frontend         | Complete (committed as `4d4556d`)              |
+| 6     | Predictions and leaderboard | Complete (committed as `e359351`)              |
+| 7     | Fan chat                    | Complete (committed as `cf77a22`)              |
+| 8     | AI match intelligence       | Complete (committed as `fd20b4c`)              |
+| 9     | Analytics and UI polish     | Complete locally (Chrome inspection pending)   |
+| 10    | Bonus features and scaling  | Not started                                    |
+| 11    | Testing and security audit  | Not started                                    |
+| 12    | Deployment and walkthrough  | Not started                                    |
 
 ## Verification completed on 2026-12-24
 
@@ -150,4 +150,16 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - Live free-tier Gemini verification (`gemini-3.5-flash-lite`, **4 real API calls, 2,705 tokens, `$0.00`**): `ASK_GROUNDED` (`200`, `1,256 ms`, `source: "ai"`, `referencedFactIds: ["score","top_scorer"]`), `ASK_UNAVAILABLE` (`200`, `2,537 ms`, `source: "refusal"`), `ASK_INJECTION` (`200`, `28 ms`, `0` Gemini calls), batched 2-ball AI commentary (`seq 1925`, `1926`, zero invented details), completed-innings AI summary (`193/3`, 3 exact highlights), and persistent `AiQuotaUsage` across processes. Frontend bundle secret check returned `0` matches.
 - WebSocket benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 1925–1944), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **43 ms**, max cadence **2,072 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
 - Dependency audits: full/`--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings; no new advisories were added.
-- **Unverified / limits:** Continuous 24/7 per-ball AI commentary cannot be sustained on free-tier Gemini quotas (graceful factual fallback is labelled explicitly). Automated Chrome browser verification remains blocked (`DevToolsActivePort` missing). Next: developer review and explicit Git checkpoint approval.
+- **Unverified / limits:** Continuous 24/7 per-ball AI commentary cannot be sustained on free-tier Gemini quotas (graceful factual fallback is labelled explicitly). Automated Chrome browser verification remains blocked (`DevToolsActivePort` missing). Phase 8 was subsequently committed as `fd20b4c`.
+
+## Phase 9 cricket analytics and UI polish · 2026-12-26
+
+- Added shared analytics contracts (`packages/shared/src/index.ts`), pure/DB-backed `apps/api/src/cricket/analytics.ts` (`RepeatableRead` snapshots, bounded 60-entry cache, in-flight dedup, immutable completed-cycle `latestSeq`), and validated `GET /api/matches/:id/analytics?cycle=<n>&innings=<1|2>`. Zero new migrations and zero AI/LLM calls.
+- Built zero-dependency accessible SVG charts (`ManhattanChart`, `WormChart`, `RunRateChart`), `BreakdownPanels`, `MatchAnalytics`, `analyticsApi.ts`, and `useMatchAnalytics.ts` (loads only when active, coalesced 1.5 s refresh over single existing WS stream, abort-safe, stale-cycle safe). Replaced the `Analytics` placeholder in `Home.tsx`, added theme-safe chart CSS + `prefers-reduced-motion` support, and added restrained top-3 rank highlights in `LeaderboardCard.tsx`.
+- Asset licensing review confirmed `marina-oval.webp` is original (ImageGen, Phase 1.1), the brand mark is an original CSS circle, and icons use `lucide-react` (ISC); zero copied third-party logos or external hotlinks.
+- Quality gates passed: `npm run format`, `npm run lint` (`0` errors, `0` warnings), `npm run format:check`, `npm run typecheck`, `npm run test` (**121 passed across 22 files**), `npm run build` (`index-C9irYBr2.js` 368.69 kB / 111.98 kB gzip), and `npm run db:migrate:deploy` (`5` migrations, none pending).
+- Diagnosed and fixed a pre-existing 50 ms timestamp flake in `predictions-api.test.ts` (PostgreSQL `CURRENT_TIMESTAMP` records `BEGIN` time rather than lock acquisition order); test now asserts durable post-commit invariants.
+- Production smoke check (`AI_COMMENTARY_ENABLED=false`, `AI_SUMMARY_ENABLED=false`): exact `GET /api/health` (`{"status":"ok"}`), `GET /api/nope` `404`, `GET /match/demo` `200`, analytics `400`/`404` validation, live `demo` cycle 10 analytics `200` (`scoringTotal: 143 === score.runs`, 14 overs, 3 phases, 5 partnerships, 4 FOW), and `0` secret matches in `apps/web/dist/assets/*.js`.
+- WebSocket benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 2044–2063), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **31 ms** (mean 18.78 ms, P95 27 ms, P99 30 ms), max cadence **2,078 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
+- Dependency audits: full/`--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings; zero new advisories (no new packages added).
+- **Unverified / remaining:** Automated Chrome browser inspection remains blocked (`DevToolsActivePort` missing); no screenshots were saved. Next: developer review and explicit Git checkpoint approval.

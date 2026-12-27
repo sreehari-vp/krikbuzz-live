@@ -70,9 +70,9 @@ npm run db:seed:demo
 
 ## Feature status
 
-Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation, and AI match intelligence (grounded Ask the Match, batched async ball-by-ball commentary with factual fallback, completed innings summaries, and persistent shared free-tier quota management).
+Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation, AI match intelligence (grounded Ask the Match, batched async ball-by-ball commentary with factual fallback, completed innings summaries, and persistent shared free-tier quota management), and live deterministic cricket analytics (zero-dependency SVG Manhattan, Worm, Run-rate charts, phase breakdown, scoring distribution, batting/bowling leaders, partnerships, and fall of wickets).
 
-Planned: analytics (Phase 9), PWA/scaling (Phase 10), final audit/deployment. Their routes and panels remain clearly labeled previews.
+Planned: PWA/scaling (Phase 10), final audit/deployment.
 
 ### Cricket simulation and APIs
 
@@ -149,10 +149,14 @@ Authenticated fans and admins can post messages via `POST /api/matches/:id/chat`
 
 Grounded `POST /api/matches/:id/ask` returns `{ answer, source, matchId, cycle, innings, asOfSeq, generatedAt, grounded, cached, referencedFactIds }` using a `RepeatableRead` PostgreSQL context snapshot, deterministic cricket calculations, Zod fact-ID verification, prompt-injection pre-blocking, bounded caching with in-flight deduplication, and explicit `factual`/`refusal` fallbacks when free-tier quota is unavailable. Asynchronous batched `CommentaryWorker` persists `BallCommentary` post-commit without blocking simulation and upgrades immediate `Factual` entries live via non-ball `type: "commentary"` WS events. Completed innings persist idempotent `InningsSummary` records with up to 3 grounded highlights (`GET /api/matches/:id/innings/:innings/summary?cycle=<cycle>`). All AI workloads share `AiQuotaManager` with persistent PostgreSQL daily counters (`AiQuotaUsage`, Pacific Time reset) reserving headroom for `moderation` and `ask`. See [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md).
 
+### Phase 9 cricket analytics and UI polish
+
+`GET /api/matches/:id/analytics?cycle=<n>&innings=<1|2>` returns deterministic, PostgreSQL `RepeatableRead` T20 analytics with zero LLM/AI quota consumption. It includes per-over runs/wickets/extras/cumulative/CRR/RRR progression, Powerplay/Middle/Death phase breakdowns, mutually exclusive scoring distribution summing strictly to `totalRuns`, batting & bowling leaders, partnerships, fall of wickets, and explicit-denominator key insights. Completed cycles cache immutably under a bounded 60-entry `Map` with in-flight deduplication. The `Analytics` tab renders zero-dependency accessible SVG charts (`ManhattanChart`, `WormChart`, `RunRateChart`) and breakdown tables synchronized via the single existing `useLiveMatch` WebSocket (fetched only when active, coalesced every 1.5 s). See [Phase 9 walkthrough](docs/PHASE_09_WALKTHROUGH.md).
+
 ## Planned deployment
 
 Build the shared package, API and web app, then run the API server as the single public origin. Express serves built static assets and `/api` while the same listener upgrades `/ws`. A later deployment can attach managed PostgreSQL and Redis without exposing separate browser origins. Reverse proxies must forward WebSocket upgrades; cross-instance Redis fanout and scheduler leadership are not implemented yet.
 
 ## Competition and AI use
 
-This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md), [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md), and [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md).
+This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md), [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md), [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md), and [Phase 9 walkthrough](docs/PHASE_09_WALKTHROUGH.md).

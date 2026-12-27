@@ -162,6 +162,12 @@ This is a **single-instance realtime deployment**. PostgreSQL gives durable repl
 - **Grounded Ask:** `buildGroundedMatchContext` reads a `RepeatableRead` snapshot reusing existing cricket helpers. `AskMatchService` validates Zod `referencedFactIds` against `context.facts`, blocks prompt injection and secret leaks, caches by `(matchId, cycle, innings, asOfSeq, promptVersion, model, normalizedQuestion)` with in-flight deduplication, and falls back to explicit `factual`/`refusal` responses.
 - **Async commentary & summaries:** `CommentaryWorker` batches post-commit balls (`AI_COMMENTARY_BATCH_SIZE=4`), validates exact `ballId` mapping, preserves immediate factual commentary, persists `BallCommentary`, and emits non-ball `type: "commentary"` WS events. `InningsSummaryService` generates idempotent completed-innings summaries with up to 3 deterministic highlights and emits non-ball `type: "summary"` events.
 
+## Phase 9 deterministic cricket analytics
+
+- **Pure engine & snapshot API:** `apps/api/src/cricket/analytics.ts` computes per-over Manhattan/Worm/CRR/RRR progression, Powerplay/Middle/Death phases, mutually exclusive scoring distributions, batting/bowling leaders (preserving authoritative bowler wickets), partnerships, fall of wickets, and explicit-denominator key insights inside a single `RepeatableRead` PostgreSQL transaction. Zero AI/LLM calls; no extra Prisma migration required (reuses existing `Ball` indexes).
+- **Caching:** Bounded 60-entry `Map` plus `inFlightAnalytics` deduplication. Completed cycles cache immutably under a `done` key and report that cycle's final `latestSeq`; live cycles key by `match.latestSeq`.
+- **Frontend:** Zero-dependency accessible React SVG charts (`ManhattanChart`, `WormChart`, `RunRateChart`) and breakdown panels under `apps/web/src/components/analytics/`, styled with existing semantic light/dark CSS tokens. `useMatchAnalytics` fetches only while the `Analytics` tab is visible, coalescing updates every `1.5 s` from the single existing `useLiveMatch` WebSocket stream.
+
 ## Implemented choices
 
 - Root npm workspaces coordinate install, scripts and shared dependency linking.

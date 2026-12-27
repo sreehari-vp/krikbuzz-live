@@ -289,9 +289,20 @@ describe("predictions API, locking, settlement and leaderboard", () => {
       const firstBall = await db.ball.findFirstOrThrow({
         where: { matchId: raceMatch, seq: 1 },
       });
-      // Created before or atomically ahead of the ball under the advisory lock.
-      expect(saved.createdAt.getTime()).toBeLessThanOrEqual(
-        firstBall.createdAt.getTime() + 50,
+      // Both transactions serialize on the match advisory lock. Because PostgreSQL
+      // CURRENT_TIMESTAMP reflects transaction BEGIN time rather than lock order,
+      // assert durable post-commit invariants instead of a brittle 50ms timestamp window.
+      expect(saved.over).toBe(0);
+      expect(saved.status).toBe("PENDING");
+      expect(firstBall.over).toBe(0);
+      expect(await db.prediction.count({ where: { matchId: raceMatch } })).toBe(
+        1,
+      );
+      expect(await db.ball.count({ where: { matchId: raceMatch } })).toBe(1);
+    } else {
+      expect(predRes.body.error.code).toBe("OVER_LOCKED");
+      expect(await db.prediction.count({ where: { matchId: raceMatch } })).toBe(
+        0,
       );
     }
   });
