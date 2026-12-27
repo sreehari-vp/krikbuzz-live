@@ -1,19 +1,19 @@
 # Phase progress
 
-| Phase | Name                        | Status                                                 |
-| ----- | --------------------------- | ------------------------------------------------------ |
-| 1     | Project foundation          | Complete; Docker services now verified healthy         |
-| 2     | Database and authentication | Complete locally; remote CI unverified                 |
-| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                 |
-| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                 |
-| 5     | Live match frontend         | Complete (committed as `4d4556d`)                      |
-| 6     | Predictions and leaderboard | Complete (committed as `e359351`)                      |
-| 7     | Fan chat                    | Complete (committed as `cf77a22`)                      |
-| 8     | AI match intelligence       | Complete (committed as `fd20b4c`)                      |
-| 9     | Analytics and UI polish     | Complete (committed as `87ad2a4`)                      |
-| 10    | Bonus features and scaling  | Complete locally (Chrome/real mic/push checks pending) |
-| 11    | Testing and security audit  | Not started                                            |
-| 12    | Deployment and walkthrough  | Not started                                            |
+| Phase | Name                        | Status                                                    |
+| ----- | --------------------------- | --------------------------------------------------------- |
+| 1     | Project foundation          | Complete; Docker services now verified healthy            |
+| 2     | Database and authentication | Complete locally; remote CI unverified                    |
+| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                    |
+| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                    |
+| 5     | Live match frontend         | Complete (committed as `4d4556d`)                         |
+| 6     | Predictions and leaderboard | Complete (committed as `e359351`)                         |
+| 7     | Fan chat                    | Complete (committed as `cf77a22`)                         |
+| 8     | AI match intelligence       | Complete (committed as `fd20b4c`)                         |
+| 9     | Analytics and UI polish     | Complete (committed as `87ad2a4`)                         |
+| 10    | Bonus features and scaling  | Complete (committed as `e783f78`; CI Redis fix `a1c442a`) |
+| 11    | Testing and security audit  | Complete locally (deployment pending Phase 12)            |
+| 12    | Deployment and walkthrough  | Not started                                               |
 
 ## Verification completed on 2026-12-24
 
@@ -177,4 +177,15 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - Real leader failover: terminated `api-2` (`:4001`) at `seq 2264`; standby `api-1` (`:4000`) became leader in **`133 ms`** and committed `seq 2265` in **`1,676 ms`** with zero gaps/resets.
 - Single-instance reconnect regression (`ws-reconnect.mjs`): 3 clients, `15` replayed events, `0` errors (`afterRestartLatest: 2279`).
 - Dependency audits: full/`--omit=dev` `npm audit` report the same 4 high pre-existing Prisma 6 CLI/config advisories; zero new advisories.
-- **Unverified / remaining:** Automated Chrome inspection (`DevToolsActivePort` missing), real microphone recognition, and real OS push delivery remain manual browser checks. Next: developer review and Phase 11 final testing/security audit.
+- **Unverified / remaining:** Automated Chrome inspection (`DevToolsActivePort` missing), real microphone recognition, and real OS push delivery remain manual browser checks. Phase 10 was committed as `e783f78`, followed by CI Redis fix `a1c442a`.
+
+## Phase 11 final testing, security, and Accio compliance audit · 2026-12-27
+
+- Clean worktree started at `a1c442a`. Fixed two audit findings: tightened `matchIdSchema` in `apps/api/src/predictions/routes.ts` to `/^[A-Za-z0-9_-]{1,32}$/` (P1 consistency) and removed the stale comment / duplicate `REDIS_URL` in `.env.example` (P2).
+- Static security & secret scans passed: zero `dangerouslySetInnerHTML`/`innerHTML`/`eval()`/`queryRawUnsafe`/`executeRawUnsafe`, 100% parameterized Prisma SQL, `.env` untracked, only `VITE_API_BASE_URL` exposed to Vite, zero real secrets in tracked files, Git history (`AIzaSy` matched only fake test fixture in `ai-intelligence.test.ts:241`), or `apps/web/dist/assets/*.js` and `sw.js`.
+- Clean reproducibility passed: `npm ci` (512 pkgs), `db:generate`, `db:migrate:deploy` (`6` migrations, none pending), `db:seed:demo` idempotent, `lint` (`0`/`0`), `format:check`, `typecheck`, `test` (**24 files, 132/132 tests passed**), `build` (`index-Dk-NfTnd.js` 380.28 kB / 115.55 kB gzip), and `git diff --check`.
+- Live two-instance HTTP/security/contract audit (`AI_PROVIDER=disabled`, **`0` Gemini calls**): exact `GET /api/health` (`{"status":"ok"}`), Helmet headers (`x-powered-by` off, `nosniff`), leader exclusivity, SPA routes `200`, API `404`, sanitized malformed JSON `400`, privilege escalation `400`, cross-instance JWT, tampered JWT `401`, RBAC `401`/`403`, 2,628 strictly increasing balls, analytics scoring sum === `score.runs`, `bad$id` `400`, leaderboard privacy (no emails/hashes), prompt-injection refusal, cross-instance chat rate limit `[503,503,503,503,503,429]`, and WS invalid Origin `403`. Synthetic smoke user & `krikbuzz:p11:*` keys cleaned up afterward.
+- Redis outage fail-closed probe (`127.0.0.1:6399`, zero disruption to Docker Redis): `redisReady: false`, `tryAcquire(): false`, `renew(): false`, `rateLimitDecision: { allowed: false, retryAfterSeconds: 5 }` in `8 ms`.
+- Benchmarks: distributed `ws-distributed-load.mjs` (**50 clients** `25+25`, `seq` 2630–2649, **1,000/1,000**, `0` missing/dup/ooo, max **`41 ms`**, max cadence **`2,073 ms`**); real leader failover (`api-1` killed at `seq 2655` → `api-2` leader in **`87 ms`**, next ball in **`1,344 ms`**); single-instance `ws-load.mjs` (**50 clients**, `seq` 2665–2684, **1,000/1,000**, `0` missing/dup/ooo, max **`35 ms`**, max cadence **`2,059 ms`**); `ws-reconnect.mjs` (`3` clients, `15` replayed, `0` errors).
+- Developer-approved status disclosures preserved: Voice Ask manually verified by developer; Offline PWA partial (app shell loads offline, full reload does not restore cached scorecard); Wicket push OS delivery unverified; AI commentary limited by free-tier quota (`~1.9%` theoretical 24/7 coverage); 4 pre-existing high Prisma 6 CLI advisories remain documented.
+- Created `docs/ACCIO_COMPLIANCE.md` and `docs/PHASE_11_WALKTHROUGH.md`. Ready for Phase 12 cloud deployment and submission prep.

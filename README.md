@@ -72,7 +72,15 @@ npm run db:seed:demo
 
 Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation, AI match intelligence (grounded Ask the Match, compact batched async ball-by-ball commentary with factual fallback, completed innings summaries, and persistent shared free-tier quota management), live deterministic cricket analytics (zero-dependency SVG Manhattan, Worm, Run-rate charts, phase breakdown, scoring distribution, batting/bowling leaders, partnerships, and fall of wickets), optional Redis-backed distributed scaling (two-instance event bus, leader lock + failover, atomic distributed rate limiting, AI quota/job coordination), installable offline scorecard PWA, Voice Ask the Match (`SpeechRecognition` + optional `speechSynthesis`), and standard VAPID Web Push wicket alerts.
 
-Planned: final testing/security audit (Phase 11) and deployment/submission walkthrough (Phase 12).
+Planned: cloud deployment and final submission video/walkthrough (Phase 12).
+
+### Known limitations (disclosed)
+
+- **AI commentary (free-tier quota):** Immediate deterministic `Factual` commentary covers every ball; continuous 24/7 AI commentary for every delivery (~43,200 balls/day) exceeds free-tier Gemini daily quotas (~1.9% theoretical coverage at `AI_COMMENTARY_RPD=200`).
+- **Offline PWA (partial bonus):** Service worker registers and serves the app shell offline, and an already-open tab retains its displayed score; a full offline page reload loads the app shell without restoring the cached scorecard.
+- **Voice Ask the Match:** Manually verified working in the browser by the developer (`en-IN` default, editable transcript, optional `speechSynthesis`).
+- **Wicket push notifications:** API, SSRF allowlist, Redis+DB deduplication, and `410` cleanup are automated-test verified; actual OS notification delivery remains unverified.
+- **Prisma CLI advisories:** 4 pre-existing high-severity advisories remain in `prisma@6.19.3 -> @prisma/config@6.19.3 -> deepmerge-ts@7.1.5 / effect@3.21.0` (not invoked by runtime request handlers; breaking Prisma 8 upgrade deferred).
 
 ### Cricket simulation and APIs
 
@@ -165,4 +173,4 @@ Build the shared package, API and web app, then run the API server as the single
 
 ## Competition and AI use
 
-This is an Accio Full Stack Developer Round 2 project. See [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md), [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md), [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md), [Phase 9 walkthrough](docs/PHASE_09_WALKTHROUGH.md), and [Phase 10 walkthrough](docs/PHASE_10_WALKTHROUGH.md).
+This is an Accio Full Stack Developer Round 2 project. See [Accio compliance audit](docs/ACCIO_COMPLIANCE.md), [AI usage log](AI_USAGE.md), [architecture and API contract](ARCHITECTURE.md), [Phase 1 walkthrough](docs/PHASE_01_WALKTHROUGH.md), [Phase 2 walkthrough](docs/PHASE_02_WALKTHROUGH.md), [Phase 3 walkthrough](docs/PHASE_03_WALKTHROUGH.md), [Phase 4 walkthrough](docs/PHASE_04_WALKTHROUGH.md), [Phase 5 walkthrough](docs/PHASE_05_WALKTHROUGH.md), [Phase 6 walkthrough](docs/PHASE_06_WALKTHROUGH.md), [Phase 7 walkthrough](docs/PHASE_07_WALKTHROUGH.md), [Phase 8 walkthrough](docs/PHASE_08_WALKTHROUGH.md), [Phase 9 walkthrough](docs/PHASE_09_WALKTHROUGH.md), [Phase 10 walkthrough](docs/PHASE_10_WALKTHROUGH.md), and [Phase 11 walkthrough](docs/PHASE_11_WALKTHROUGH.md).

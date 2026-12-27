@@ -14,7 +14,7 @@ import {
   submitPrediction,
 } from "./service.js";
 
-const matchIdSchema = z.string().min(1).max(32);
+const matchIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,32}$/);
 const createPredictionSchema = z.strictObject({
   innings: z.union([z.literal(1), z.literal(2)]),
   over: z.number().int().min(0).max(19),
