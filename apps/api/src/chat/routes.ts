@@ -136,7 +136,7 @@ export function chatRoutes(
         }
 
         const userId = req.authUser!.id;
-        const limit = rateLimiter.consume(userId);
+        const limit = await rateLimiter.consume(userId);
         if (!limit.allowed) {
           res.setHeader("Retry-After", String(limit.retryAfterSeconds));
           res
@@ -150,8 +150,9 @@ export function chatRoutes(
           return;
         }
 
-        // Provider-wide free-tier quota guard (shared across all users in this process).
-        const providerQuota = providerQuotaLimiter.consume("global-moderation");
+        // Provider-wide free-tier quota guard (shared across all users in this process or Redis).
+        const providerQuota =
+          await providerQuotaLimiter.consume("global-moderation");
         if (!providerQuota.allowed) {
           res.setHeader("Retry-After", String(providerQuota.retryAfterSeconds));
           res

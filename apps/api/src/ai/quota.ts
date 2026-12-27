@@ -2,6 +2,7 @@ import { AiWorkload as StoredWorkload } from "@prisma/client";
 import type { AppConfig } from "../config/env.js";
 import { RollingWindowRateLimiter } from "../chat/rateLimit.js";
 import { db } from "../lib/db.js";
+import type { RedisAiCoordinator } from "../lib/distributedRateLimit.js";
 import { AiProviderError } from "./gemini.js";
 
 export type AiWorkload = "moderation" | "ask" | "summary" | "commentary";
@@ -228,6 +229,7 @@ export class AiQuotaManager {
     private readonly limits: QuotaLimits,
     private readonly store: DailyQuotaStore = new PostgresDailyQuotaStore(),
     now: () => number = Date.now,
+    private readonly coordinator: RedisAiCoordinator | null = null,
   ) {
     this.now = now;
     this.globalLimiter = new RollingWindowRateLimiter({
@@ -299,8 +301,26 @@ export class AiQuotaManager {
       );
     }
 
+    if (this.coordinator) {
+      const distCooldown = await this.coordinator.getCooldownSeconds();
+      if (distCooldown > 0) {
+        this.counters.rateLimited++;
+        throw new AiQuotaExceededError(
+          workload,
+          distCooldown,
+          "AI provider is cooling down across instances after a quota response.",
+        );
+      }
+    }
+
     const dateKey = pacificDateKey(current);
-    await this.ensureDailyLoaded(dateKey);
+    // Always re-read durable daily usage in distributed mode so concurrent instances share totals.
+    if (this.coordinator) {
+      this.dailyCache = await this.store.getAll(dateKey);
+      this.loadedDateKey = dateKey;
+    } else {
+      await this.ensureDailyLoaded(dateKey);
+    }
 
     if (this.inFlight >= this.limits.maxConcurrent) {
       this.counters.rateLimited++;
@@ -337,15 +357,36 @@ export class AiQuotaManager {
       );
     }
 
-    const wRpm = this.workloadLimiters[workload].consume(workload);
-    if (!wRpm.allowed) {
-      this.counters.rateLimited++;
-      throw new AiQuotaExceededError(workload, wRpm.retryAfterSeconds);
+    if (this.coordinator) {
+      const distRpm = await this.coordinator.checkRpm(workload);
+      if (!distRpm.allowed) {
+        this.counters.rateLimited++;
+        throw new AiQuotaExceededError(workload, distRpm.retryAfterSeconds);
+      }
+    } else {
+      const wRpm = this.workloadLimiters[workload].consume(workload);
+      if (!wRpm.allowed) {
+        this.counters.rateLimited++;
+        throw new AiQuotaExceededError(workload, wRpm.retryAfterSeconds);
+      }
+      const gRpm = this.globalLimiter.consume("global");
+      if (!gRpm.allowed) {
+        this.counters.rateLimited++;
+        throw new AiQuotaExceededError(workload, gRpm.retryAfterSeconds);
+      }
     }
-    const gRpm = this.globalLimiter.consume("global");
-    if (!gRpm.allowed) {
-      this.counters.rateLimited++;
-      throw new AiQuotaExceededError(workload, gRpm.retryAfterSeconds);
+
+    let slotToken: string | null = null;
+    if (this.coordinator) {
+      slotToken = await this.coordinator.acquireSlot(25_000);
+      if (!slotToken) {
+        this.counters.rateLimited++;
+        throw new AiQuotaExceededError(
+          workload,
+          2,
+          "AI provider concurrency budget is currently in use.",
+        );
+      }
     }
 
     // Charge request budget immediately before network call (counts failed attempts too).
@@ -375,6 +416,7 @@ export class AiQuotaManager {
       if (error instanceof AiProviderError) {
         if (error.code === "QUOTA_EXCEEDED") {
           this.cooldownUntil = this.now() + this.limits.cooldownMs;
+          await this.coordinator?.setCooldown(this.limits.cooldownMs);
           this.counters.rateLimited++;
         } else if (error.code === "TIMEOUT") {
           this.counters.timeouts++;
@@ -383,6 +425,9 @@ export class AiQuotaManager {
       throw error;
     } finally {
       this.inFlight--;
+      if (slotToken && this.coordinator) {
+        await this.coordinator.releaseSlot(slotToken);
+      }
     }
   }
 

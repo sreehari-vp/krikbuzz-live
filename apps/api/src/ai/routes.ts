@@ -2,7 +2,10 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { ASK_MAX_LENGTH } from "@krikbuzz/shared";
 import type { AppConfig } from "../config/env.js";
-import { RollingWindowRateLimiter } from "../chat/rateLimit.js";
+import {
+  RollingWindowRateLimiter,
+  type ChatRateLimiter,
+} from "../chat/rateLimit.js";
 import { MatchNotFound } from "../cricket/service.js";
 import { db } from "../lib/db.js";
 import { readToken } from "../lib/token.js";
@@ -65,15 +68,18 @@ export interface AiRouteDependencies {
   askService: AskMatchService;
   summaryService: InningsSummaryService;
   quota: AiQuotaManager;
+  askRateLimiter?: ChatRateLimiter;
 }
 
 export function aiRoutes(config: AppConfig, deps: AiRouteDependencies) {
   const router = Router();
-  const askUserLimiter = new RollingWindowRateLimiter({
-    limit: 10,
-    windowMs: 60_000,
-    maxEntries: 10_000,
-  });
+  const askUserLimiter: ChatRateLimiter =
+    deps.askRateLimiter ??
+    new RollingWindowRateLimiter({
+      limit: 10,
+      windowMs: 60_000,
+      maxEntries: 10_000,
+    });
 
   router.post("/:id/ask", async (req, res, next) => {
     const id = matchIdSchema.safeParse(req.params.id);
@@ -86,7 +92,7 @@ export function aiRoutes(config: AppConfig, deps: AiRouteDependencies) {
     }
 
     const key = await requesterKey(req, config.JWT_SECRET);
-    const decision = askUserLimiter.consume(key);
+    const decision = await askUserLimiter.consume(key);
     if (!decision.allowed) {
       res.setHeader("Retry-After", String(decision.retryAfterSeconds));
       res

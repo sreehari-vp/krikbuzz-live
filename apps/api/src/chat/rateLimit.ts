@@ -15,7 +15,7 @@ export interface RateLimitDecision {
  * implementation without changing chat routes.
  */
 export interface ChatRateLimiter {
-  consume(userId: string): RateLimitDecision;
+  consume(userId: string): RateLimitDecision | Promise<RateLimitDecision>;
 }
 
 export interface RollingWindowOptions {

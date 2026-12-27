@@ -7,6 +7,7 @@ import { db } from "../lib/db.js";
 import { hashPassword, verifyPassword } from "../lib/password.js";
 import { issueToken, readToken } from "../lib/token.js";
 import type { AppConfig } from "../config/env.js";
+import type { ChatRateLimiter } from "../chat/rateLimit.js";
 
 const email = z.string().trim().toLowerCase().pipe(z.email().max(254));
 const password = z.string().min(12).max(128);
@@ -73,7 +74,10 @@ export function requireRole(role: Role): RequestHandler {
   };
 }
 
-export function authRoutes(config: AppConfig) {
+export function authRoutes(
+  config: AppConfig,
+  distributedLimiter?: ChatRateLimiter,
+) {
   const router = Router();
   if (!config.DATABASE_URL || !config.JWT_SECRET) {
     router.use((_req, res) => {
@@ -84,7 +88,7 @@ export function authRoutes(config: AppConfig) {
     return router;
   }
   const secret = config.JWT_SECRET;
-  const limiter = rateLimit({
+  const fallbackLimiter = rateLimit({
     windowMs: 15 * 60_000,
     limit: 10,
     standardHeaders: "draft-8",
@@ -100,6 +104,25 @@ export function authRoutes(config: AppConfig) {
         );
     },
   });
+  const limiter: RequestHandler = distributedLimiter
+    ? async (req, res, next) => {
+        const subject = `ip:${req.socket.remoteAddress ?? "unknown"}`;
+        const decision = await distributedLimiter.consume(subject);
+        if (!decision.allowed) {
+          res.setHeader("Retry-After", String(decision.retryAfterSeconds));
+          res
+            .status(429)
+            .json(
+              fail(
+                "RATE_LIMITED",
+                "Too many authentication attempts. Try again later.",
+              ),
+            );
+          return;
+        }
+        next();
+      }
+    : fallbackLimiter;
   router.post("/signup", limiter, async (req, res, next) => {
     const parsed = signup.safeParse(req.body);
     if (!parsed.success) {

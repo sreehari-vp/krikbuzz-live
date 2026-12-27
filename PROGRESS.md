@@ -1,19 +1,19 @@
 # Phase progress
 
-| Phase | Name                        | Status                                         |
-| ----- | --------------------------- | ---------------------------------------------- |
-| 1     | Project foundation          | Complete; Docker services now verified healthy |
-| 2     | Database and authentication | Complete locally; remote CI unverified         |
-| 3     | Cricket simulation engine   | Complete locally; remote CI unverified         |
-| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified         |
-| 5     | Live match frontend         | Complete (committed as `4d4556d`)              |
-| 6     | Predictions and leaderboard | Complete (committed as `e359351`)              |
-| 7     | Fan chat                    | Complete (committed as `cf77a22`)              |
-| 8     | AI match intelligence       | Complete (committed as `fd20b4c`)              |
-| 9     | Analytics and UI polish     | Complete locally (Chrome inspection pending)   |
-| 10    | Bonus features and scaling  | Not started                                    |
-| 11    | Testing and security audit  | Not started                                    |
-| 12    | Deployment and walkthrough  | Not started                                    |
+| Phase | Name                        | Status                                                 |
+| ----- | --------------------------- | ------------------------------------------------------ |
+| 1     | Project foundation          | Complete; Docker services now verified healthy         |
+| 2     | Database and authentication | Complete locally; remote CI unverified                 |
+| 3     | Cricket simulation engine   | Complete locally; remote CI unverified                 |
+| 4     | Real-time WebSocket engine  | Complete locally; remote CI unverified                 |
+| 5     | Live match frontend         | Complete (committed as `4d4556d`)                      |
+| 6     | Predictions and leaderboard | Complete (committed as `e359351`)                      |
+| 7     | Fan chat                    | Complete (committed as `cf77a22`)                      |
+| 8     | AI match intelligence       | Complete (committed as `fd20b4c`)                      |
+| 9     | Analytics and UI polish     | Complete (committed as `87ad2a4`)                      |
+| 10    | Bonus features and scaling  | Complete locally (Chrome/real mic/push checks pending) |
+| 11    | Testing and security audit  | Not started                                            |
+| 12    | Deployment and walkthrough  | Not started                                            |
 
 ## Verification completed on 2026-12-24
 
@@ -162,4 +162,19 @@ Phase 5 was subsequently committed as `4d4556d`; Phase 6 implementation proceede
 - Production smoke check (`AI_COMMENTARY_ENABLED=false`, `AI_SUMMARY_ENABLED=false`): exact `GET /api/health` (`{"status":"ok"}`), `GET /api/nope` `404`, `GET /match/demo` `200`, analytics `400`/`404` validation, live `demo` cycle 10 analytics `200` (`scoringTotal: 143 === score.runs`, 14 overs, 3 phases, 5 partnerships, 4 FOW), and `0` secret matches in `apps/web/dist/assets/*.js`.
 - WebSocket benchmarks: `ws-load.mjs` observed 50 clients, 20 deliveries (`seq` 2044–2063), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, max latency **31 ms** (mean 18.78 ms, P95 27 ms, P99 30 ms), max cadence **2,078 ms**; `ws-reconnect.mjs` replayed `15` events across restart with `0` errors.
 - Dependency audits: full/`--omit=dev` `npm audit` report the same 4 high Prisma 6 CLI/config chain findings; zero new advisories (no new packages added).
-- **Unverified / remaining:** Automated Chrome browser inspection remains blocked (`DevToolsActivePort` missing); no screenshots were saved. Next: developer review and explicit Git checkpoint approval.
+- **Unverified / remaining:** Automated Chrome browser inspection remains blocked (`DevToolsActivePort` missing); no screenshots were saved. Phase 9 was subsequently committed as `87ad2a4`.
+
+## Phase 10 bonus features, distributed scaling, and AI optimization · 2026-12-27
+
+- Added `ioredis` and `web-push` (`@types/web-push`) in `@krikbuzz/api` (**0** new advisories); **0** new frontend dependencies.
+- Added additive migration `20261227043000_push_subscriptions` (`PushSubscription`, `PushDeliveryLog`, unique/FK/CHECK constraints) applied cleanly to both `krikbuzz_live` and `krikbuzz_test` (6 migrations total).
+- Implemented Redis `cmd`/`pub`/`sub` manager with 4 atomic Lua scripts, `DistributedEventBus` (`WeakSet` origin tracking, clean wire payloads), `RedisLeaderLock` with automatic failover, `RedisRollingRateLimiter` (auth, chat 5/10s combined, chat provider RPM, Ask, push), `RedisAiCoordinator` (RPM, cooldown, expiring concurrency slots, `claimJob` dedup), `GET /api/ready`, compact `comm-v2` pipe-delimited commentary batching, and `apps/api/scripts/start-two-instances.mjs`.
+- Implemented installable PWA (`manifest.webmanifest`, 3 original PNG icons, unified production-only `sw.js` with `no-cache` header), bounded IndexedDB offline scorecard cache (`offlineScorecard.ts`), Voice Ask (`useVoiceAsk.ts`, `en-IN` default + optional `speechSynthesis`), and standard VAPID Web Push wicket alerts (`push/service.ts`, `push/routes.ts`, SSRF allowlist, `404`/`410` cleanup, `WicketAlertButton.tsx`).
+- Fixed live Node 22 ESM catch: `import * as webpush from "web-push"` in `push/service.ts`. Fixed `WicketAlertButton` missing `AuthContext` safety and ensured `useLiveMatch` skips offline fallback on HTTP 4xx errors.
+- Quality gates passed: `npm run format`, `npm run lint` (`0` errors, `0` warnings), `npm run format:check`, `npm run typecheck`, `npm run test` (**24 files, 132/132 tests passed**), `npm run build` (`index-Dk-NfTnd.js` 380.28 kB / 115.55 kB gzip), `npm run db:migrate:deploy` (`6` migrations, none pending), and `0` secret matches in `apps/web/dist/assets/*.js` and `sw.js`.
+- Two-instance live verification (`api-1` `:4000` standby, `api-2` `:4001` active leader): exact `GET /api/health` on both, `sw.js` `no-cache`, `manifest.webmanifest` `200`, cross-instance JWT (`200`), cross-instance A→B reconnect (`seq 2207` → replayed `[2208, 2209]` → live `[2210]`). Synthetic smoke user and `krikbuzz:bench:*` keys cleaned up afterward.
+- Two-instance 50-client benchmark (`ws-distributed-load.mjs`): 25 on `:4000` + 25 on `:4001`, 20 deliveries (`seq` 2238–2257), **1,000/1,000** observations, `0` missing/duplicates/out-of-order, latency min `13 ms` / mean `27.057 ms` / median `20 ms` / P95 `57 ms` / P99 `62 ms` / max **`62 ms`** (100% ≤ 1,000 ms), cadence min `2,034 ms` / max **`2,095 ms`** / mean `2,064.16 ms`.
+- Real leader failover: terminated `api-2` (`:4001`) at `seq 2264`; standby `api-1` (`:4000`) became leader in **`133 ms`** and committed `seq 2265` in **`1,676 ms`** with zero gaps/resets.
+- Single-instance reconnect regression (`ws-reconnect.mjs`): 3 clients, `15` replayed events, `0` errors (`afterRestartLatest: 2279`).
+- Dependency audits: full/`--omit=dev` `npm audit` report the same 4 high pre-existing Prisma 6 CLI/config advisories; zero new advisories.
+- **Unverified / remaining:** Automated Chrome inspection (`DevToolsActivePort` missing), real microphone recognition, and real OS push delivery remain manual browser checks. Next: developer review and Phase 11 final testing/security audit.

@@ -14,9 +14,12 @@ import {
   type AiRuntimeOverrides,
 } from "./ai/runtime.js";
 import { authenticate, authRoutes, requireRole } from "./routes/auth.js";
+import type { ChatRateLimiter } from "./chat/rateLimit.js";
 import { matchRoutes } from "./cricket/routes.js";
 import { predictionRoutes } from "./predictions/routes.js";
 import { chatRoutes, type ChatRouteDependencies } from "./chat/routes.js";
+import { pushRoutes } from "./push/routes.js";
+import { PushNotificationService } from "./push/service.js";
 
 const logger = pino({
   level: config.NODE_ENV === "test" ? "silent" : "info",
@@ -27,6 +30,16 @@ export interface AppDependencies {
   chat?: ChatRouteDependencies;
   ai?: AiRuntimeOverrides;
   aiRuntime?: AiRuntime;
+  authRateLimiter?: ChatRateLimiter;
+  askRateLimiter?: ChatRateLimiter;
+  pushRateLimiter?: ChatRateLimiter;
+  pushService?: PushNotificationService;
+  getReadiness?: () => {
+    mode: "single" | "distributed";
+    instanceId: string;
+    redisReady: boolean;
+    isSimulatorLeader: boolean;
+  };
 }
 
 export function createApp(
@@ -51,8 +64,25 @@ export function createApp(
 
   const aiRuntime =
     dependencies.aiRuntime ?? createAiRuntime(appConfig, dependencies.ai);
+  const pushService =
+    dependencies.pushService ?? new PushNotificationService(appConfig);
 
   app.get("/api/health", (_req, res) => res.status(200).json({ status: "ok" }));
+  app.get("/api/ready", (_req, res) => {
+    const info = dependencies.getReadiness?.() ?? {
+      mode: appConfig.REDIS_ENABLED === "true" ? "distributed" : "single",
+      instanceId: appConfig.INSTANCE_ID,
+      redisReady: appConfig.REDIS_ENABLED !== "true",
+      isSimulatorLeader: true,
+    };
+    const ready = info.mode === "single" || info.redisReady;
+    res.status(ready ? 200 : 503).json({
+      ready,
+      mode: info.mode,
+      instanceId: info.instanceId,
+      isSimulatorLeader: info.isSimulatorLeader,
+    });
+  });
   if (appConfig.JWT_SECRET) {
     app.get(
       "/api/ai/metrics",
@@ -67,7 +97,7 @@ export function createApp(
       },
     );
   }
-  app.use("/api/auth", authRoutes(appConfig));
+  app.use("/api/auth", authRoutes(appConfig, dependencies.authRateLimiter));
   app.use("/api/matches", matchRoutes(appConfig));
   app.use("/api/matches", predictionRoutes(appConfig));
   app.use(
@@ -77,7 +107,21 @@ export function createApp(
       ...dependencies.chat,
     }),
   );
-  app.use("/api/matches", aiRoutes(appConfig, aiRuntime));
+  app.use(
+    "/api/matches",
+    aiRoutes(appConfig, {
+      askService: aiRuntime.askService,
+      summaryService: aiRuntime.summaryService,
+      quota: aiRuntime.quota,
+      ...(dependencies.askRateLimiter
+        ? { askRateLimiter: dependencies.askRateLimiter }
+        : {}),
+    }),
+  );
+  app.use(
+    "/api",
+    pushRoutes(appConfig, pushService, dependencies.pushRateLimiter),
+  );
 
   app.use("/api", (_req, res) =>
     res
@@ -88,6 +132,15 @@ export function createApp(
     const webDist = resolve(
       fileURLToPath(new URL("../../web/dist", import.meta.url)),
     );
+    app.get("/sw.js", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+      res.sendFile(resolve(webDist, "sw.js"));
+    });
+    app.get("/manifest.webmanifest", (_req, res) => {
+      res.setHeader("Cache-Control", "no-cache");
+      res.type("application/manifest+json");
+      res.sendFile(resolve(webDist, "manifest.webmanifest"));
+    });
     app.use(
       express.static(webDist, { index: false, maxAge: "1y", immutable: true }),
     );

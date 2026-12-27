@@ -19,8 +19,9 @@ model User {
   passwordHash String       @db.VarChar(255)
   role         Role          @default(FAN)
   predictions  Prediction[]
-  chatMessages ChatMessage[]
-  createdAt    DateTime      @default(now())
+  chatMessages      ChatMessage[]
+  pushSubscriptions PushSubscription[]
+  createdAt         DateTime           @default(now())
   updatedAt    DateTime     @updatedAt
 }
 
@@ -111,6 +112,8 @@ model Match {
   chatMessages         ChatMessage[]
   commentaries         BallCommentary[]
   inningsSummaries     InningsSummary[]
+  pushSubscriptions    PushSubscription[]
+  pushDeliveryLogs     PushDeliveryLog[]
   createdAt            DateTime      @default(now())
   updatedAt            DateTime     @updatedAt
 }
@@ -361,4 +364,34 @@ model InningsSummary {
 
   @@unique([inningsId, promptVersion])
   @@index([matchId, cycle, inningsNumber])
+}
+
+model PushSubscription {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  matchId   String   @db.VarChar(32)
+  endpoint  String   @db.VarChar(1024)
+  p256dh    String   @db.VarChar(256)
+  auth      String   @db.VarChar(128)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id])
+  match     Match    @relation(fields: [matchId], references: [id])
+
+  @@unique([userId, matchId, endpoint])
+  @@index([matchId, active])
+  @@index([userId, matchId])
+}
+
+model PushDeliveryLog {
+  id             String   @id @default(uuid()) @db.Uuid
+  matchId        String   @db.VarChar(32)
+  ballSeq        Int
+  subscriptionId String   @db.Uuid
+  createdAt      DateTime @default(now())
+  match          Match    @relation(fields: [matchId], references: [id])
+
+  @@unique([matchId, ballSeq, subscriptionId])
+  @@index([matchId, ballSeq])
 }

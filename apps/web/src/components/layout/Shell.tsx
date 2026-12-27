@@ -5,12 +5,14 @@ import {
   Radio,
   CalendarDays,
   BarChart3,
+  Download,
   Menu,
   Sparkles,
   X,
 } from "lucide-react";
 import { ThemeToggle } from "../ui";
 import { useAuth } from "../../features/auth/useAuth";
+import { usePwaInstall } from "../../hooks/usePwaInstall";
 
 const nav = [
   { to: "/", label: "Home", icon: House, end: true },
@@ -39,6 +41,7 @@ export function Brand({ compact = false }: { compact?: boolean }) {
 export function Shell() {
   const [open, setOpen] = useState(false);
   const { user, checking, logout } = useAuth();
+  const pwa = usePwaInstall();
   return (
     <div className="app-shell">
       <a className="skip-link" href="#main">
@@ -62,6 +65,17 @@ export function Shell() {
             ))}
           </nav>
           <div className="header-actions">
+            {pwa.canInstall && (
+              <button
+                type="button"
+                className="install-btn"
+                onClick={() => void pwa.promptInstall()}
+                aria-label="Install Krikbuzz Live app"
+              >
+                <Download size={14} aria-hidden="true" />
+                <span>Install</span>
+              </button>
+            )}
             <ThemeToggle />
             {checking ? (
               <span className="account-loading" role="status">

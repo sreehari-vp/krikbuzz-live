@@ -11,6 +11,7 @@ import {
 } from "../components/cricket/MatchCard";
 import { LeaderboardSidebarCard } from "../components/cricket/LeaderboardCard";
 import { PredictionPanel } from "../components/cricket/PredictionPanel";
+import { WicketAlertButton } from "../components/cricket/WicketAlertButton";
 import { ApiStatus } from "../components/layout/ApiStatus";
 import { EmptyState, ErrorState, LoadingState } from "../components/ui";
 import { useLiveMatch, useMatchDirectory } from "../hooks/useLiveMatch";
@@ -151,6 +152,7 @@ export function MatchCentre({
   chat,
   liveCommentary = [],
   liveSummary = null,
+  offlineSavedAt = null,
 }: {
   match: MatchDetail;
   connection: StreamStatus;
@@ -161,6 +163,7 @@ export function MatchCentre({
   chat?: ReturnType<typeof useMatchChat>;
   liveCommentary?: CommentaryEvent[];
   liveSummary?: InningsSummaryRecord | null;
+  offlineSavedAt?: string | null;
 }) {
   const [query, setQuery] = useSearchParams();
   const [selectedInnings, setSelectedInnings] = useState<{
@@ -224,21 +227,31 @@ export function MatchCentre({
       <div className="stream-state" role="status" aria-live="polite">
         <span
           className={
-            connection === "connected" ? "stream-dot connected" : "stream-dot"
+            offlineSavedAt
+              ? "stream-dot"
+              : connection === "connected"
+                ? "stream-dot connected"
+                : "stream-dot"
           }
         />
-        {connection === "connected"
-          ? "Live updates connected"
-          : connection === "reconnecting"
-            ? "Reconnecting · score may be stale"
-            : connection === "synchronizing"
-              ? "Replaying missed balls"
-              : connection === "connecting"
-                ? "Connecting to live updates"
-                : connection === "error"
-                  ? "Unable to connect to live updates"
-                  : "Offline · score may be stale"}
+        {offlineSavedAt
+          ? `Offline snapshot · cached ${new Date(offlineSavedAt).toLocaleTimeString()} (not live)`
+          : connection === "connected"
+            ? "Live updates connected"
+            : connection === "reconnecting"
+              ? "Reconnecting · score may be stale"
+              : connection === "synchronizing"
+                ? "Replaying missed balls"
+                : connection === "connecting"
+                  ? "Connecting to live updates"
+                  : connection === "error"
+                    ? "Unable to connect to live updates"
+                    : "Offline · score may be stale"}
         <small> · Ball #{match.latestSeq}</small>
+        <WicketAlertButton
+          matchId={match.id}
+          disabled={Boolean(offlineSavedAt)}
+        />
       </div>
       {error && <ErrorState message={error} {...(retry ? { retry } : {})} />}
       <div className="match-tabs" aria-label="Match views">
@@ -538,6 +551,7 @@ export function Home() {
                 chat={chat}
                 liveCommentary={liveCommentary}
                 liveSummary={liveSummary}
+                offlineSavedAt={live.offlineSavedAt}
               />
             ) : live.error ? (
               <ErrorState message={live.error} retry={live.retry} />

@@ -168,6 +168,15 @@ This is a **single-instance realtime deployment**. PostgreSQL gives durable repl
 - **Caching:** Bounded 60-entry `Map` plus `inFlightAnalytics` deduplication. Completed cycles cache immutably under a `done` key and report that cycle's final `latestSeq`; live cycles key by `match.latestSeq`.
 - **Frontend:** Zero-dependency accessible React SVG charts (`ManhattanChart`, `WormChart`, `RunRateChart`) and breakdown panels under `apps/web/src/components/analytics/`, styled with existing semantic light/dark CSS tokens. `useMatchAnalytics` fetches only while the `Analytics` tab is visible, coalescing updates every `1.5 s` from the single existing `useLiveMatch` WebSocket stream.
 
+## Phase 10 distributed scaling and bonus features
+
+- **Redis integration (`apps/api/src/lib/redis.ts`):** Dedicated `cmd`, `pub`, and `sub` `ioredis` connections with bounded reconnect backoff, namespaced keys, and atomic Lua scripts (`RENEW_LOCK_LUA`, `RELEASE_LOCK_LUA`, `ROLLING_RATE_LIMIT_LUA`, `ACQUIRE_SLOT_LUA`). Single-instance mode stays available via `REDIS_ENABLED=false`.
+- **Event bus (`apps/api/src/cricket/distributedBus.ts`):** Post-commit Redis Pub/Sub distribution for `ball`, `chat`, `leaderboard`, `commentary`, and `summary`. Origin filtering + bounded `eventId` dedup + `WeakSet` tracking keep wire JSON clean. PostgreSQL remains the durable replay source.
+- **Simulator leadership (`apps/api/src/cricket/leaderLock.ts`):** `RedisLeaderLock` (`SET NX PX` + owner-checked Lua renew/release) ensures one automatic simulator leader across replicas while PostgreSQL advisory locks and unique `(matchId, seq)` remain active. `GET /api/ready` reports non-sensitive readiness/leader status while `GET /api/health` remains exact `{"status":"ok"}`.
+- **Distributed limits & AI coordination (`apps/api/src/lib/distributedRateLimit.ts`):** Atomic Redis rolling-window limits for auth, chat (5/10s combined across instances), chat provider RPM, Ask, and push; fail-closed on Redis errors. `RedisAiCoordinator` coordinates RPM, cooldown, expiring concurrency slots, and `claimJob` deduplication while PostgreSQL `AiQuotaUsage` persists daily counters.
+- **Compact commentary (`comm-v2`):** Pipe-delimited input rows reduce redundant JSON key tokens (~40% smaller prompt per delivery) while preserving immediate `Factual` fallback.
+- **PWA, offline scorecard, Voice Ask, Web Push:** Zero-dependency `manifest.webmanifest`, generated PNG icons, unified production-only `sw.js` (never caches `/api/*`, `/ws`, or auth; safe `/match/:id` push click routing), bounded IndexedDB public scorecard cache (`offlineScorecard.ts`), browser `SpeechRecognition` (`en-IN`) + optional `speechSynthesis` (`useVoiceAsk.ts`), and VAPID Web Push (`PushSubscription` + `PushDeliveryLog` migration, strict SSRF host allowlist, Redis+DB dedup, `404`/`410` auto-deactivation).
+
 ## Implemented choices
 
 - Root npm workspaces coordinate install, scripts and shared dependency linking.

@@ -10,6 +10,10 @@ import type {
 import { ApiError } from "../lib/api";
 import { getMatch, getMatches } from "../lib/matchApi";
 import { MatchStream, type StreamStatus } from "../lib/matchStream";
+import {
+  loadOfflineScorecard,
+  saveOfflineScorecard,
+} from "../lib/offlineScorecard";
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Match data is unavailable.";
@@ -126,6 +130,7 @@ export function useLiveMatch(
   const [scorecardSyncing, setScorecardSyncing] = useState(false);
   const [leaderboardVersion, setLeaderboardVersion] = useState(0);
   const [chatReconnectVersion, setChatReconnectVersion] = useState(0);
+  const [offlineSavedAt, setOfflineSavedAt] = useState<string | null>(null);
   const [loadedId, setLoadedId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const current = useRef<MatchDetail | null>(null);
@@ -182,6 +187,8 @@ export function useLiveMatch(
             }
             current.current = reconciled;
             setMatch(reconciled);
+            setOfflineSavedAt(null);
+            void saveOfflineScorecard(reconciled);
             const caughtUp = snapshot.latestSeq === applied.latestSeq;
             setScorecardSyncing(!caughtUp);
             refreshAgain = !caughtUp;
@@ -213,6 +220,8 @@ export function useLiveMatch(
         if (!active) return;
         current.current = snapshot;
         setMatch(snapshot);
+        setOfflineSavedAt(null);
+        void saveOfflineScorecard(snapshot);
         setLoadedId(id);
         setLoading(false);
         stream = new MatchStream(
@@ -256,9 +265,23 @@ export function useLiveMatch(
         );
         stream.start();
       })
-      .catch((cause: unknown) => {
+      .catch(async (cause: unknown) => {
         if (!active || initialController.signal.aborted) return;
-        setError(message(cause));
+        // Only fall back to cached offline scorecard for network/offline/5xx errors.
+        const isClientError =
+          cause instanceof ApiError &&
+          cause.status >= 400 &&
+          cause.status < 500;
+        const cached = isClientError ? null : await loadOfflineScorecard(id);
+        if (!active) return;
+        if (cached) {
+          current.current = cached.match;
+          setMatch(cached.match);
+          setOfflineSavedAt(cached.savedAt);
+          setError("Showing cached offline scorecard (not live).");
+        } else {
+          setError(message(cause));
+        }
         setLoadedId(id);
         setLoading(false);
       });
@@ -280,6 +303,7 @@ export function useLiveMatch(
       loadedId === id && scorecardSyncing && isTransitioning(match),
     leaderboardVersion: loadedId === id ? leaderboardVersion : 0,
     chatReconnectVersion: loadedId === id ? chatReconnectVersion : 0,
+    offlineSavedAt: loadedId === id ? offlineSavedAt : null,
     retry,
   };
 }

@@ -126,6 +126,42 @@ const envSchema = z.object({
     .default(2_500),
   AI_COMMENTARY_QUEUE_MAX: z.coerce.number().int().min(1).max(100).default(24),
   AI_SUMMARY_ENABLED: z.enum(["true", "false"]).default("true"),
+  REDIS_ENABLED: z.enum(["true", "false"]).default("false"),
+  REDIS_URL: z
+    .string()
+    .transform((value) => value.trim() || undefined)
+    .optional(),
+  REDIS_KEY_PREFIX: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9:_-]{1,40}$/)
+    .default("krikbuzz:dev"),
+  INSTANCE_ID: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z0-9_-]{1,32}$/)
+    .default("api-1"),
+  SIMULATOR_LOCK_TTL_MS: z.coerce
+    .number()
+    .int()
+    .min(1_000)
+    .max(60_000)
+    .default(6_000),
+  SIMULATOR_LOCK_RENEW_MS: z.coerce
+    .number()
+    .int()
+    .min(300)
+    .max(30_000)
+    .default(2_000),
+  VAPID_PUBLIC_KEY: z
+    .string()
+    .transform((value) => value.trim() || undefined)
+    .optional(),
+  VAPID_PRIVATE_KEY: z
+    .string()
+    .transform((value) => value.trim() || undefined)
+    .optional(),
+  VAPID_SUBJECT: z.string().trim().default("mailto:admin@krikbuzz.local"),
 });
 
 export type AppConfig = z.infer<typeof envSchema>;

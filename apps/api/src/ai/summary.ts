@@ -13,6 +13,7 @@ import { formatOvers, perHundredRate, perOverRate } from "../cricket/rules.js";
 import { scoreSnapshot } from "../cricket/serialize.js";
 import { MatchNotFound } from "../cricket/service.js";
 import { db } from "../lib/db.js";
+import type { RedisAiCoordinator } from "../lib/distributedRateLimit.js";
 import type { GeminiClient } from "./gemini.js";
 import type { AiQuotaManager } from "./quota.js";
 
@@ -96,6 +97,7 @@ export class InningsSummaryService {
     private readonly provider: SummaryAiProvider | null,
     private readonly quota: AiQuotaManager,
     private readonly enabled = true,
+    private readonly coordinator: RedisAiCoordinator | null = null,
   ) {}
 
   async generateForCompletedInnings(
@@ -217,7 +219,12 @@ export class InningsSummaryService {
       this.enabled &&
       options.allowAi !== false &&
       this.provider !== null &&
-      highlights.length > 0;
+      highlights.length > 0 &&
+      (!this.coordinator ||
+        (await this.coordinator.claimJob(
+          `sum:${matchId}:${cycleNumber}:${inningsNumber}:${SUMMARY_PROMPT_VERSION}`,
+          120_000,
+        )));
 
     if (tryAi) {
       try {

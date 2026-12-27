@@ -14,10 +14,11 @@ import { formatOvers } from "../cricket/rules.js";
 import { publicDismissal, publicExtra } from "../cricket/serialize.js";
 import { MatchNotFound } from "../cricket/service.js";
 import { db } from "../lib/db.js";
+import type { RedisAiCoordinator } from "../lib/distributedRateLimit.js";
 import type { GeminiClient } from "./gemini.js";
 import type { AiQuotaManager } from "./quota.js";
 
-export const COMMENTARY_PROMPT_VERSION = "comm-v1";
+export const COMMENTARY_PROMPT_VERSION = "comm-v2";
 
 const batchOutputSchema = z.array(
   z.strictObject({
@@ -58,12 +59,10 @@ export interface CommentaryAiProvider {
 }
 
 const COMMENTARY_SYSTEM_INSTRUCTION = [
-  "You are a concise, factual cricket ball-by-ball commentator.",
-  "Write one vivid yet strictly factual sentence (max 22 words) for EACH delivery in the input JSON array.",
-  "Use ONLY facts provided in each delivery object: batter, bowler, runs, extras, wicket, dismissal, freeHit, over.ball, and score.",
-  "Do NOT invent shot direction, shot technique, ball speed, crowd reaction, field placement, catch details, emotions, or pitch conditions.",
-  'Respond ONLY with a JSON array matching [{"ballId": "<exact input ballId>", "text": "<commentary>"}].',
-  "Preserve every input ballId exactly once.",
+  "Concise factual cricket commentator.",
+  "Input lines: ballId|ov.b|batter|bowler|runs|batRuns|ext:type|W:dismissal|FH|score.",
+  "Write 1 crisp factual sentence (max 20 words) per line using ONLY given facts. No invented shot, speed, field, or crowd details.",
+  'Output JSON array: [{"ballId":"<exact>","text":"<sentence>"}].',
 ].join(" ");
 
 export class GeminiCommentaryProvider implements CommentaryAiProvider {
@@ -74,25 +73,18 @@ export class GeminiCommentaryProvider implements CommentaryAiProvider {
   ) {}
 
   async generateBatch(balls: CommentaryInputBall[]) {
-    const payload = balls.map((b) => ({
-      ballId: b.ballId,
-      delivery: `${b.over}.${b.ball}`,
-      batter: b.batterName,
-      bowler: b.bowlerName,
-      runs: b.runs,
-      batterRuns: b.batterRuns,
-      extras: b.extras,
-      extraType: b.extraType,
-      wicket: b.wicket,
-      dismissal: b.dismissal,
-      freeHit: b.freeHit,
-      score: `${b.scoreRuns}/${b.scoreWickets} (${formatOvers(b.legalBallsAfter)})`,
-    }));
+    // Compact pipe-delimited rows save ~40% input tokens compared to repeated JSON keys.
+    const compact = balls
+      .map(
+        (b) =>
+          `${b.ballId}|${b.over}.${b.ball}|${b.batterName}|${b.bowlerName}|${b.runs}|${b.batterRuns}|${b.extras}:${b.extraType ?? "-"}|${b.wicket ? `W:${b.dismissal ?? "out"}` : "-"}|${b.freeHit ? "FH" : "-"}|${b.scoreRuns}/${b.scoreWickets}(${formatOvers(b.legalBallsAfter)})`,
+      )
+      .join("\n");
     const res = await this.client.generateWithUsage({
       systemInstruction: COMMENTARY_SYSTEM_INSTRUCTION,
-      userContent: JSON.stringify(payload),
+      userContent: compact,
       responseMimeType: "application/json",
-      maxOutputTokens: Math.min(800, 120 * balls.length),
+      maxOutputTokens: Math.min(900, 96 * balls.length),
       modelOverride: this.model,
       timeoutMsOverride: this.timeoutMs,
     });
@@ -178,6 +170,7 @@ export class CommentaryWorker {
     private readonly provider: CommentaryAiProvider | null,
     private readonly quota: AiQuotaManager,
     private readonly options: CommentaryWorkerOptions,
+    private readonly coordinator: RedisAiCoordinator | null = null,
   ) {}
 
   enqueue(event: BallEvent): void {
@@ -256,7 +249,7 @@ export class CommentaryWorker {
       },
     });
 
-    const pendingInputs: CommentaryInputBall[] = dbBalls
+    const candidateInputs: CommentaryInputBall[] = dbBalls
       .filter(
         (b) => !b.commentaries.some((c) => c.status === StoredStatus.READY),
       )
@@ -283,7 +276,22 @@ export class CommentaryWorker {
         legalBallsAfter: b.legalBallsAfter,
       }));
 
-    if (pendingInputs.length === 0) return 0;
+    if (candidateInputs.length === 0) return 0;
+
+    // Cross-instance atomic job claim prevents duplicate Gemini spend before persistence.
+    let pendingInputs = candidateInputs;
+    if (this.coordinator) {
+      const claimed: CommentaryInputBall[] = [];
+      for (const ball of candidateInputs) {
+        const ok = await this.coordinator.claimJob(
+          `comm:${ball.matchId}:${ball.seq}:${COMMENTARY_PROMPT_VERSION}`,
+          120_000,
+        );
+        if (ok) claimed.push(ball);
+      }
+      pendingInputs = claimed;
+      if (pendingInputs.length === 0) return 0;
+    }
 
     let aiMap = new Map<string, string>();
     let usedModel: string | null = null;

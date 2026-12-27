@@ -1843,3 +1843,86 @@ h1,
     transition: none;
   }
 }
+
+/* Phase 10: PWA install, voice Ask, and wicket push alert controls */
+.install-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: 6px;
+  border: 1px solid #ffffff70;
+  background: #ffffff18;
+  color: white;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.install-btn:hover {
+  background: #ffffff28;
+}
+.voice-btn {
+  min-height: 38px;
+  min-width: 38px;
+  padding: 0 10px;
+  display: inline-grid;
+  place-items: center;
+}
+.voice-btn.listening {
+  border-color: #ae2638;
+  color: #ae2638;
+  background: color-mix(in srgb, #ae2638 12%, var(--color-surface));
+}
+.ask-speak-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 7px;
+  padding: 3px 8px;
+  border: 1px solid var(--color-line);
+  border-radius: 5px;
+  background: var(--color-surface);
+  color: var(--color-brand);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.wicket-alert-wrap {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.wicket-alert-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 5px;
+  border: 1px solid var(--color-line);
+  background: var(--color-elevated);
+  color: var(--color-muted);
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.wicket-alert-btn.active {
+  border-color: var(--color-brand);
+  color: var(--color-brand);
+  background: color-mix(in srgb, var(--color-brand) 10%, var(--color-surface));
+}
+.wicket-alert-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.wicket-alert-note {
+  font-size: 11px;
+  color: var(--color-live);
+}
+@media (max-width: 700px) {
+  .install-btn span {
+    display: none;
+  }
+}

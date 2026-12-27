@@ -1,5 +1,6 @@
 import type { AppConfig } from "../config/env.js";
 import { subscribeToBalls } from "../cricket/events.js";
+import type { RedisAiCoordinator } from "../lib/distributedRateLimit.js";
 import {
   AskMatchService,
   GeminiAskProvider,
@@ -39,6 +40,7 @@ export interface AiRuntime {
 export interface AiRuntimeOverrides {
   quotaStore?: DailyQuotaStore;
   quota?: AiQuotaManager;
+  coordinator?: RedisAiCoordinator | null;
   moderation?: ModerationProvider;
   askProvider?: AskAiProvider | null;
   commentaryProvider?: CommentaryAiProvider | null;
@@ -49,9 +51,15 @@ export function createAiRuntime(
   config: AppConfig,
   overrides: AiRuntimeOverrides = {},
 ): AiRuntime {
+  const coordinator = overrides.coordinator ?? null;
   const quota =
     overrides.quota ??
-    new AiQuotaManager(quotaLimitsFromConfig(config), overrides.quotaStore);
+    new AiQuotaManager(
+      quotaLimitsFromConfig(config),
+      overrides.quotaStore,
+      Date.now,
+      coordinator,
+    );
 
   const enabled = config.AI_PROVIDER !== "disabled";
   const apiKey = config.GEMINI_API_KEY ?? config.AI_API_KEY;
@@ -114,16 +122,22 @@ export function createAiRuntime(
     quota,
     config.AI_ASK_MODEL,
   );
-  const commentaryWorker = new CommentaryWorker(commentaryProvider, quota, {
-    enabled: config.AI_COMMENTARY_ENABLED === "true",
-    batchSize: config.AI_COMMENTARY_BATCH_SIZE,
-    batchWaitMs: config.AI_COMMENTARY_BATCH_WAIT_MS,
-    queueMax: config.AI_COMMENTARY_QUEUE_MAX,
-  });
+  const commentaryWorker = new CommentaryWorker(
+    commentaryProvider,
+    quota,
+    {
+      enabled: config.AI_COMMENTARY_ENABLED === "true",
+      batchSize: config.AI_COMMENTARY_BATCH_SIZE,
+      batchWaitMs: config.AI_COMMENTARY_BATCH_WAIT_MS,
+      queueMax: config.AI_COMMENTARY_QUEUE_MAX,
+    },
+    coordinator,
+  );
   const summaryService = new InningsSummaryService(
     summaryProvider,
     quota,
     config.AI_SUMMARY_ENABLED === "true",
+    coordinator,
   );
 
   return {

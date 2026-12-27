@@ -1,7 +1,17 @@
-import { useState, type FormEvent } from "react";
-import { LoaderCircle, MessageCircle, Send, Sparkles } from "lucide-react";
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import {
+  LoaderCircle,
+  MessageCircle,
+  Mic,
+  MicOff,
+  Send,
+  Sparkles,
+  Square,
+  Volume2,
+} from "lucide-react";
 import { ASK_MAX_LENGTH, type MatchDetail } from "@krikbuzz/shared";
 import { useAskMatch } from "../../hooks/useAskMatch";
+import { useVoiceAsk } from "../../hooks/useVoiceAsk";
 
 function sourceBadge(source: "ai" | "factual" | "refusal") {
   if (source === "ai")
@@ -24,6 +34,20 @@ export function AskMatchPanel({
 }) {
   const { answer, loading, error, ask, clearError } = useAskMatch(matchId);
   const [question, setQuestion] = useState("");
+  const handleTranscript = useCallback(
+    (transcript: string) => {
+      setQuestion(transcript.slice(0, ASK_MAX_LENGTH));
+      if (error) clearError();
+    },
+    [error, clearError],
+  );
+  const voice = useVoiceAsk({ onTranscript: handleTranscript, lang: "en-IN" });
+
+  // Stop any stale speech playback when changing matches or receiving a new answer.
+  useEffect(() => {
+    voice.stopSpeaking();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [matchId, answer?.generatedAt]);
 
   // Adapt suggested questions to the active innings context (avoid RRR in innings 1).
   const suggestions =
@@ -41,6 +65,7 @@ export function AskMatchPanel({
 
   async function submitQuestion(raw: string) {
     if (!matchId || loading || !raw.trim()) return;
+    if (voice.listening) voice.stopListening();
     const ok = await ask(raw);
     if (ok) setQuestion("");
   }
@@ -62,7 +87,7 @@ export function AskMatchPanel({
       <h2>
         <MessageCircle aria-hidden="true" /> Ask the Match
       </h2>
-      <p>Ask grounded questions about the live match state.</p>
+      <p>Ask grounded questions by text or voice.</p>
 
       <div
         className="ask-suggestions"
@@ -103,6 +128,39 @@ export function AskMatchPanel({
           }}
         />
         <button
+          type="button"
+          className={
+            voice.listening
+              ? "button button-secondary voice-btn listening"
+              : "button button-secondary voice-btn"
+          }
+          disabled={!matchId || loading || !voice.supported}
+          aria-pressed={voice.listening}
+          aria-label={
+            !voice.supported
+              ? "Voice input not supported in this browser"
+              : voice.listening
+                ? "Stop listening"
+                : "Start voice input"
+          }
+          title={
+            !voice.supported
+              ? "Voice input unsupported in this browser"
+              : voice.listening
+                ? "Stop listening"
+                : "Speak your question (en-IN)"
+          }
+          onClick={() =>
+            voice.listening ? voice.stopListening() : voice.startListening()
+          }
+        >
+          {voice.listening ? (
+            <MicOff size={15} aria-hidden="true" />
+          ) : (
+            <Mic size={15} aria-hidden="true" />
+          )}
+        </button>
+        <button
           type="submit"
           className="button button-primary ask-submit"
           disabled={!matchId || loading || !question.trim()}
@@ -116,6 +174,16 @@ export function AskMatchPanel({
         </button>
       </form>
 
+      {voice.listening && (
+        <small className="pred-note" role="status" aria-live="polite">
+          Listening… speak your question, then review and press send.
+        </small>
+      )}
+      {voice.error && (
+        <p className="form-error" role="alert">
+          {voice.error}
+        </p>
+      )}
       {error && (
         <p className="form-error" role="alert">
           {error}
@@ -133,6 +201,30 @@ export function AskMatchPanel({
             </small>
           </div>
           <p>{answer.answer}</p>
+          {voice.speechSupported && (
+            <button
+              type="button"
+              className="ask-speak-btn"
+              onClick={() =>
+                voice.speaking
+                  ? voice.stopSpeaking()
+                  : voice.speak(answer.answer)
+              }
+              aria-label={
+                voice.speaking ? "Stop reading answer" : "Play answer"
+              }
+            >
+              {voice.speaking ? (
+                <>
+                  <Square size={12} aria-hidden="true" /> Stop
+                </>
+              ) : (
+                <>
+                  <Volume2 size={12} aria-hidden="true" /> Read aloud
+                </>
+              )}
+            </button>
+          )}
         </div>
       )}
     </section>
