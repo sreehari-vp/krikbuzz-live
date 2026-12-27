@@ -28,7 +28,11 @@ import {
 } from "../src/push/service.js";
 
 const secret = "test-only-phase10-signing-secret-over-32-chars";
-const prefix = `krikbuzz:test:${randomUUID().slice(0, 8)}`;
+const basePrefix = (process.env.REDIS_KEY_PREFIX ?? "krikbuzz:test").slice(
+  0,
+  31,
+);
+const prefix = `${basePrefix}:${randomUUID().slice(0, 8)}`;
 const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379";
 
 const matchId = `t-p10-${randomUUID().slice(0, 22)}`;
