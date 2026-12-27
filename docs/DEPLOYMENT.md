@@ -166,8 +166,13 @@ Every variable below is validated directly by `apps/api/src/config/env.ts` (zero
 
 - **Live URL:** https://krikbuzz-live-eohu.onrender.com
 - **Infrastructure:** Render Free Node.js 22 (Singapore) + Supabase PostgreSQL 17.12 Session Pooler `port 5432` (Tokyo) + free-tier Gemini (`gemini-3.5-flash-lite`) + single-instance mode (`REDIS_ENABLED=false`).
-- **Observed cloud cadence:** `3,230–3,457 ms` (mean `3,289.05 ms`) with `SIMULATION_INTERVAL_MS=2000` because each cross-region Render Singapore ↔ Supabase Tokyo transaction takes `~1.2–1.4 s` RTT before the interval timer starts. Setting `SIMULATION_INTERVAL_MS=1200`–`1500` on Render brings cloud cadence under `3,000 ms`.
+- **Initial cloud cadence (`SIMULATION_INTERVAL_MS=2000`):** `3,230–3,457 ms` (mean `3,289.05 ms`), above the `3,000 ms` target due to `~1.2–1.4 s` cross-region Singapore ↔ Tokyo transaction RTT.
+- **Tuned cloud benchmark (`SIMULATION_INTERVAL_MS=1200`, `ws-cloud-bench.mjs`, `seq 366–385`):** `50` clients, `20` deliveries, **1,000/1,000** observations, `0` missing/duplicates/out-of-order/errors/unexpected closes.
+  - **Cadence (3-second target MET):** min `2,433 ms`, mean **`2,562.42 ms`**, max **`2,914 ms`**.
+  - **Offset-adjusted latency (strict 1-second target NOT fully met):** median `699 ms`, mean `1,083.21 ms`, P95 `3,746 ms`, P99 `6,907 ms`, max `8,576 ms` (HTTP `Date` header has 1-second resolution).
+  - **Clock-independent fanout spread:** median `14 ms`, P95 `5,073 ms`, max `6,622 ms`.
 - **Observed initial production DB size:** `12 MB` at `149` balls, `148` commentaries, `1` summary, `2` predictions, `2` chats, `2` users.
+- **Note:** Local single-instance (`max 35 ms`) and two-instance Redis (`max 41 ms`, failover `1,344 ms`) loopback results remain distinct from public cloud internet latency. No guaranteed uninterrupted uptime is claimed on Render Free.
 
 ## G. Troubleshooting
 

@@ -76,7 +76,7 @@ npm run db:seed:demo
 
 Implemented: responsive match desk, theme toggle, live match list and selected scorecard, API connectivity and stream status, health endpoint, PostgreSQL-backed authentication, account pages, persistent T20 demo simulation, match listing/detail/history APIs, admin-only one-delivery control, public read-only WebSocket streaming with ordered replay, over predictions with atomic settlement and history, realtime cumulative fan leaderboard, realtime fan chat with rolling 5/10s rate limiting and free-tier Google Gemini moderation, AI match intelligence (grounded Ask the Match, compact batched async ball-by-ball commentary with factual fallback, completed innings summaries, and persistent shared free-tier quota management), live deterministic cricket analytics (zero-dependency SVG Manhattan, Worm, Run-rate charts, phase breakdown, scoring distribution, batting/bowling leaders, partnerships, and fall of wickets), optional Redis-backed distributed scaling (two-instance event bus, leader lock + failover, atomic distributed rate limiting, AI quota/job coordination), installable offline scorecard PWA, Voice Ask the Match (`SpeechRecognition` + optional `speechSynthesis`), and standard VAPID Web Push wicket alerts.
 
-Planned: cloud deployment and final submission video/walkthrough (Phase 12).
+Implemented and deployed (single-origin cloud live at https://krikbuzz-live-eohu.onrender.com; local distributed Redis mode verified separately). See known limitations below for disclosed partial items.
 
 ### Production deployment verification (2026-12-27)
 
@@ -84,9 +84,14 @@ Planned: cloud deployment and final submission video/walkthrough (Phase 12).
 - **Verified endpoints:** `GET /api/health` → exact `{"status":"ok"}` (`200`, `813 ms`), `/`, `/match/demo`, `/predictions`, `/leaderboard` (`200`), unknown `/api/does-not-exist` (`404`), `/api/matches/demo` real state, `/api/matches/demo/analytics` (`141 === 141`), `/api/matches/demo/commentary` (`ai: 4`, `factual: 11`).
 - **Verified live AI:** Safe chat (`201`, `2,339 ms`), abusive chat (`422`, `1,319 ms`), grounded Ask (`200`, `source: "ai"`, `asOfSeq: 104`), prompt-injection refusal (`200`, `source: "refusal"`).
 - **Verified predictions & leaderboard:** Over 17 prediction (`201`), duplicate (`409 DUPLICATE_PREDICTION`), automatic settlement on live cloud leaderboard (`Accio Evaluator` Rank #2, `3` pts adjacent; zero emails/hashes leaked).
-- **Public 50-client WSS benchmark (`wss://krikbuzz-live-eohu.onrender.com/ws`):** `20` deliveries (`seq 150–169`), **1,000/1,000** observations, `0` missing/duplicate/out-of-order, `0` errors, reconnect replay verified (`[168, 169]` before `ready`). Latency (local↔Render clock clamped at `0`): min `0 ms`, mean `25.48 ms`, P95 `0 ms`, P99 `790 ms`, max `2,384 ms` (`99%` ≤ `1 s`).
-- **Observed cloud cadence:** `3,230–3,457 ms` (mean `3,289.05 ms`), slightly above the `3,000 ms` target because `SIMULATION_INTERVAL_MS=2000` runs _after_ each cross-region Render Singapore ↔ Supabase Tokyo transaction (`~1.2–1.4 s` RTT). Lowering `SIMULATION_INTERVAL_MS` to `1200–1500` on Render would bring cadence below `3,000 ms`.
+- **Initial public 50-client WSS benchmark (`SIMULATION_INTERVAL_MS=2000`, `seq 150–169`):** `20` deliveries, **1,000/1,000** observations, `0` missing/duplicate/out-of-order, `0` errors, reconnect replay verified (`[168, 169]` before `ready`). Latency (local↔Render clock clamped at `0`): min `0 ms`, mean `25.48 ms`, P95 `0 ms`, P99 `790 ms`, max `2,384 ms` (`99%` ≤ `1 s`). Cadence: `3,230–3,457 ms` (mean `3,289.05 ms`).
+- **Tuned public 50-client WSS benchmark (`SIMULATION_INTERVAL_MS=1200`, `seq 366–385`):** `20` deliveries, **1,000/1,000** observations, `0` missing, `0` duplicates, `0` out-of-order, `0` errors, `0` unexpected closes.
+  - **Cadence (3-second target MET):** min `2,433 ms`, mean **`2,562.42 ms`**, max **`2,914 ms`**.
+  - **Offset-adjusted latency (1-second target NOT fully met):** median `699 ms`, mean `1,083.21 ms`, P95 `3,746 ms`, P99 `6,907 ms`, max `8,576 ms` (approximate; HTTP `Date` header has 1-second resolution).
+  - **Clock-independent fanout spread** (`last - first` client receipt per ball): median **`14 ms`**, P95 `5,073 ms`, max `6,622 ms`.
+- **Local vs cloud benchmarks (kept distinct):** Local single-instance (`50` clients, `1,000/1,000`, max `35 ms`, max cadence `2,059 ms`) and local two-instance Redis (`25+25` clients, `1,000/1,000`, max `41 ms`, max cadence `2,073 ms`, real failover `1,344 ms`) measure loopback performance and do not represent public Render Free internet latency.
 - **Cloud DB baseline:** `12 MB` (`149` balls, `148` commentaries, `1` summary, `2` predictions, `2` chats, `2` users, `40` Gemini calls / `10,670` tokens / `$0.00`).
+- **Evaluator fan account:** Display name `Accio Evaluator`, email `accio-evaluator-32c98952@example.test` (`fan` role only; password kept locally in Git-ignored `.env.evaluator.local` for developer review before sharing in submission notes, or evaluators can register any new fan account via `/signup`). No privileged admin credentials are exposed.
 
 ### Known limitations (disclosed)
 
